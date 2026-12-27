@@ -195,6 +195,11 @@
         return;
       }
 
+      if (!this.receivedParticipants && this.localRole !== 'OWNER') {
+        this.isOwner = false;
+        return;
+      }
+
       if (merged.length > 0) {
         const pool = explicitOwners.length > 1 ? explicitOwners : merged;
         const sorted = pool.slice().sort((a, b) => a.id.localeCompare(b.id));

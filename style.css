@@ -1446,4 +1446,12 @@ html, body {
   .seat-card {
     padding: 7px 9px;
   }
+  .lobby-footer {
+    position: sticky;
+    bottom: -10px;
+    z-index: 5;
+    background: rgba(9, 15, 30, 0.96);
+    padding: 8px 12px 10px;
+    margin: 0 -12px -10px;
+  }
 }
