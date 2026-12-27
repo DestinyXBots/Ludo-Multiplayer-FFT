@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Free4Talk Ludo Dev Harness (Multi-Iframe + Offline Sim)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 10px;
+      background: #020617;
+      color: #f8fafc;
+      font-family: system-ui, sans-serif;
+    }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      margin-bottom: 10px;
+      font-size: 13px;
+    }
+    .bar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    button {
+      padding: 6px 11px;
+      border-radius: 7px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #f8fafc;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button:hover { background: #334155; }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      height: calc(100vh - 82px);
+    }
+    .pane {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #0f172a;
+    }
+    .pane-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 10px;
+      background: #1e293b;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .badge { padding: 2px 7px; border-radius: 999px; font-size: 10px; }
+    .owner { background: #facc15; color: #0f172a; }
+    .guest { background: #38bdf8; color: #0f172a; }
+    iframe {
+      width: 100%;
+      flex: 1;
+      border: none;
+      background: #000;
+    }
+    iframe.minimized { max-height: 200px; max-width: 300px; }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <div>
+      <strong>Free4Talk Ludo Dev Harness</strong>
+      <span id="harness-stats" style="color:#94a3b8;margin-left:10px;">READY: 0 • RELAY: 0 • P2: ONLINE</span>
+    </div>
+    <div class="bar-actions">
+      <button id="btn-min-p1">Minimize P1</button>
+      <button id="btn-min-p2">Minimize P2</button>
+      <button id="btn-toggle-p2-offline">Take P2 Offline</button>
+      <button id="btn-failover">Transfer OWNER</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="pane">
+      <div class="pane-head">
+        <span>Participant 1 (f4t_p1)</span>
+        <span id="badge-p1" class="badge owner">OWNER</span>
+      </div>
+      <iframe id="frame-p1" src="index.html"></iframe>
+    </div>
+    <div class="pane">
+      <div class="pane-head">
+        <span>Participant 2 (f4t_p2)</span>
+        <span id="badge-p2" class="badge guest">GUEST</span>
+      </div>
+      <iframe id="frame-p2" src="index.html"></iframe>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const frames = [
+        { id: 'f4t_p1', slot: 0, el: document.getElementById('frame-p1'), badge: document.getElementById('badge-p1'), minimized: false, ready: false, online: true },
+        { id: 'f4t_p2', slot: 1, el: document.getElementById('frame-p2'), badge: document.getElementById('badge-p2'), minimized: false, ready: false, online: true },
+      ];
+
+      let ownerSlot = 0;
+      let readyCount = 0;
+      let relayCount = 0;
+
+      const statsEl = document.getElementById('harness-stats');
+      const btnMinP1 = document.getElementById('btn-min-p1');
+      const btnMinP2 = document.getElementById('btn-min-p2');
+      const btnOfflineP2 = document.getElementById('btn-toggle-p2-offline');
+      const btnFailover = document.getElementById('btn-failover');
+
+      function participantListPayload() {
+        return frames
+          .filter((f) => f.online)
+          .map((f) => ({
+            id: f.id,
+            role: f.slot === ownerSlot ? 'OWNER' : 'GUEST',
+          }));
+      }
+
+      function updateStats() {
+        statsEl.textContent = `READY: ${readyCount} • RELAY: ${relayCount} • P2: ${frames[1].online ? 'ONLINE' : 'OFFLINE'}`;
+      }
+
+      function broadcastParticipants() {
+        const plist = participantListPayload();
+        for (const f of frames) {
+          if (!f.online || !f.el.contentWindow) continue;
+          f.el.contentWindow.postMessage({ cmd: 'ME', data: { id: f.id, role: f.slot === ownerSlot ? 'OWNER' : 'GUEST' } }, '*');
+          f.el.contentWindow.postMessage({ cmd: 'PARTICIPANT_LIST', data: plist }, '*');
+        }
+      }
+
+      window.addEventListener('message', (ev) => {
+        const sender = frames.find((f) => f.el.contentWindow === ev.source);
+        if (!sender || !ev.data || typeof ev.data !== 'object') return;
+        const cmd = String(ev.data.cmd || ev.data.type || '').toUpperCase();
+
+        if (cmd === 'READY') {
+          sender.ready = true;
+          readyCount++;
+          sender.el.contentWindow.postMessage({ cmd: 'ME', data: { id: sender.id, role: sender.slot === ownerSlot ? 'OWNER' : 'GUEST' } }, '*');
+          sender.el.contentWindow.postMessage({ cmd: 'PARTICIPANT_LIST', data: participantListPayload() }, '*');
+          sender.el.contentWindow.postMessage({ cmd: 'DISPLAY_MODE', data: sender.minimized ? 'MINIMIZED' : 'NORMAL' }, '*');
+          sender.el.contentWindow.postMessage({ cmd: 'READY' }, '*');
+          for (const other of frames) {
+            if (other !== sender && other.ready && other.online && other.el.contentWindow) {
+              other.el.contentWindow.postMessage({ cmd: 'PARTICIPANT_LIST', data: participantListPayload() }, '*');
+            }
+          }
+          updateStats();
+          return;
+        }
+
+        if (cmd === 'MESSAGE') {
+          if (!sender.online) return;
+          const toList = String(ev.data.to || '').split('|').filter(Boolean);
+          if (toList.includes(sender.id)) {
+            console.error('Invalid self-send:', sender.id);
+            return;
+          }
+          relayCount++;
+          updateStats();
+          for (const target of frames) {
+            if (!target.online || !toList.includes(target.id) || !target.el.contentWindow) continue;
+            target.el.contentWindow.postMessage({
+              cmd: 'MESSAGE',
+              from: sender.id,
+              data: ev.data.data,
+            }, '*');
+          }
+        }
+      });
+
+      function toggleMin(slot, btn) {
+        const f = frames[slot];
+        f.minimized = !f.minimized;
+        f.el.classList.toggle('minimized', f.minimized);
+        btn.textContent = (f.minimized ? 'Restore ' : 'Minimize ') + `P${slot + 1}`;
+        f.el.contentWindow.postMessage({ cmd: 'DISPLAY_MODE', data: f.minimized ? 'MINIMIZED' : 'NORMAL' }, '*');
+      }
+
+      btnMinP1.addEventListener('click', () => toggleMin(0, btnMinP1));
+      btnMinP2.addEventListener('click', () => toggleMin(1, btnMinP2));
+
+      btnOfflineP2.addEventListener('click', () => {
+        frames[1].online = !frames[1].online;
+        btnOfflineP2.textContent = frames[1].online ? 'Take P2 Offline' : 'Reconnect P2';
+        frames[0].el.contentWindow.postMessage({ cmd: 'PARTICIPANT_LIST', data: participantListPayload() }, '*');
+        updateStats();
+      });
+
+      btnFailover.addEventListener('click', () => {
+        ownerSlot = ownerSlot === 0 ? 1 : 0;
+        frames.forEach((f, i) => {
+          const isO = i === ownerSlot;
+          f.badge.textContent = isO ? 'OWNER' : 'GUEST';
+          f.badge.className = 'badge ' + (isO ? 'owner' : 'guest');
+        });
+        broadcastParticipants();
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Ludo Arena — Free4Talk Multiplayer</title>
+  <link rel="icon" type="image/png" href="icon.png" />
+  <link rel="stylesheet" href="style.css?v=3" />
+</head>
+<body>
+  <div id="app">
+    <!-- Top Compact Header Bar -->
+    <header id="topbar" class="topbar">
+      <div class="topbar-left">
+        <img src="icon.png" alt="Ludo Arena" class="topbar-icon" width="24" height="24" />
+        <span class="topbar-title">LUDO ARENA</span>
+        <span id="badge-transport" class="badge badge-info">Solo + Bots</span>
+        <span id="badge-role" class="badge badge-host">HOST</span>
+        <span id="room-code-pill" class="badge badge-room hidden">ROOM: F4T</span>
+      </div>
+      <div class="topbar-right">
+        <button id="btn-mute" type="button" class="icon-btn" title="Mute / Unmute (M)" aria-label="Toggle Sound">🔊</button>
+        <button id="btn-lobby-back" type="button" class="sec-btn hidden">Lobby</button>
+      </div>
+    </header>
+
+    <!-- Main Match Workspace (Board + Interactive Dice/Team Side Panel) -->
+    <main id="match-stage" class="match-stage">
+      <section class="board-wrap" aria-label="Ludo Game Board">
+        <div id="board-stage" class="board-stage">
+          <canvas id="ludo-canvas" width="720" height="720" aria-label="Ludo Board Canvas"></canvas>
+          <!-- Free4Talk Profile iframes are overlaid here in real CSS coordinates synced to Canvas -->
+          <div id="canvas-profile-overlay" class="canvas-profile-overlay" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <aside id="side-panel" class="side-panel" aria-label="Match Controls and Players">
+        <!-- Dice & Turn Control Box -->
+        <div class="panel-card dice-card">
+          <div class="turn-header">
+            <span class="panel-kicker">CURRENT TURN</span>
+            <span id="turn-timer-pill" class="timer-pill hidden">25s</span>
+          </div>
+          <div id="turn-player-display" class="turn-player-display"></div>
+
+          <div class="dice-row">
+            <button id="btn-roll-dice" type="button" class="dice-btn" aria-label="Roll Dice">
+              <span id="dice-face" class="dice-face" data-val="6">
+                <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+                <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+                <span class="pip"></span><span class="pip"></span><span class="pip"></span>
+              </span>
+            </button>
+            <div class="dice-status-col">
+              <div id="dice-hint" class="dice-hint">Click Dice or press Space</div>
+              <div id="last-action-text" class="last-action-text">Ready to roll!</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Match Seats / Teams / Host Kick Offline Controls -->
+        <div class="panel-card roster-card">
+          <div class="roster-head">
+            <span class="panel-kicker">SEATS &amp; TEAMS</span>
+            <span id="mode-pill-mini" class="mini-pill">FFA</span>
+          </div>
+          <div id="match-roster" class="match-roster"></div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Lobby Overlay (Custom Teams, Seat Assignment, Host Kick Offline, Mode Setup) -->
+    <div id="lobby-overlay" class="overlay" role="dialog" aria-modal="true" aria-label="Ludo Lobby">
+      <div class="lobby-card">
+        <div class="lobby-header">
+          <div class="brand-row">
+            <img src="icon.png" alt="Ludo Arena Icon" class="lobby-logo" width="44" height="44" />
+            <div>
+              <h1 class="lobby-title">LUDO ARENA</h1>
+              <p class="lobby-sub">Custom Teams &bull; Live Free4Talk Profiles &bull; Offline Host Kick</p>
+            </div>
+          </div>
+          <div class="lobby-header-actions">
+            <button id="btn-music-toggle" type="button" class="sec-btn">🎵 Music ON</button>
+            <div class="ws-controls">
+              <button id="btn-create-room" type="button" class="sec-btn hidden">Create Room</button>
+              <button id="btn-copy-invite" type="button" class="sec-btn hidden">Copy Invite</button>
+              <div id="join-group" class="join-group hidden">
+                <input id="input-room-code" class="code-input" type="text" maxlength="12" placeholder="CODE" aria-label="Room Code" />
+                <button id="btn-join-room" type="button" class="sec-btn">Join</button>
+              </div>
+              <button id="btn-leave-room" type="button" class="sec-btn danger hidden">Leave</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lobby-options-bar">
+          <div class="opt-group">
+            <span class="opt-label">PLAYERS (2–8)</span>
+            <div class="pill-group" id="opt-max-players">
+              <button type="button" class="choice-pill" data-players="2">2P</button>
+              <button type="button" class="choice-pill active" data-players="4">4P</button>
+              <button type="button" class="choice-pill" data-players="6">6P</button>
+              <button type="button" class="choice-pill" data-players="8">8P</button>
+              <div class="players-stepper">
+                <button id="btn-players-minus" type="button" class="mini-btn" aria-label="Decrease players">−</button>
+                <span id="players-count-val" class="players-count-val">4</span>
+                <button id="btn-players-plus" type="button" class="mini-btn" aria-label="Increase players">+</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="opt-group">
+            <span class="opt-label">GAME MODE</span>
+            <div id="opt-team-mode" class="pill-group">
+              <button type="button" class="choice-pill active" data-team-mode="ffa">Free for All</button>
+              <button type="button" class="choice-pill" data-team-mode="teams">Custom Teams</button>
+            </div>
+          </div>
+
+          <div class="opt-group">
+            <span class="opt-label">START</span>
+            <div id="opt-quick-start" class="pill-group">
+              <button type="button" class="choice-pill active" data-quick="0">Classic</button>
+              <button type="button" class="choice-pill" data-quick="1">Quick (1 Out)</button>
+            </div>
+          </div>
+
+          <div class="opt-group">
+            <span class="opt-label">TURN TIMER</span>
+            <div id="opt-turn-timer" class="pill-group">
+              <button type="button" class="choice-pill" data-sec="0">Off</button>
+              <button type="button" class="choice-pill" data-sec="15">15s</button>
+              <button type="button" class="choice-pill active" data-sec="25">25s</button>
+              <button type="button" class="choice-pill" data-sec="40">40s</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Connected Room Participants (with Online / Offline Status & Kick) -->
+        <div class="peers-strip">
+          <span class="opt-label">ROOM PLAYERS</span>
+          <div id="lobby-peers" class="lobby-peers"></div>
+        </div>
+
+        <!-- 2–8 Custom Color Seats (Assign Participant or Bot + Custom Teams A/B/C/D) -->
+        <div id="seat-grid" class="seat-grid"></div>
+
+        <div class="lobby-footer">
+          <div id="lobby-hint" class="lobby-hint">
+            Host assigns 2–8 players, bots, and custom teams (Team A/B/C/D) — and can kick offline players anytime.
+          </div>
+          <button id="btn-start-match" type="button" class="play-btn">▶ START MATCH</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Results Modal -->
+    <div id="results-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Match Results">
+      <div class="modal-card">
+        <h2 id="results-title" class="modal-title">VICTORY!</h2>
+        <p id="results-sub" class="modal-sub"></p>
+        <div id="results-standings" class="results-standings"></div>
+        <div class="modal-actions">
+          <button id="btn-play-again" type="button" class="play-btn small">Play Again</button>
+          <button id="btn-results-lobby" type="button" class="sec-btn">Back to Lobby</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Kicked Modal -->
+    <div id="kicked-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Removed From Match">
+      <div class="modal-card small-modal">
+        <h2 class="modal-title">Removed by Host</h2>
+        <p id="kicked-reason" class="modal-sub">You were kicked from the match for being offline or AFK.</p>
+        <div class="modal-actions">
+          <button id="btn-kicked-solo" type="button" class="play-btn small">Play Solo vs Bots</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="audio.js?v=3"></script>
+  <script src="bridge.js?v=3"></script>
+  <script src="ludo-core.js?v=3"></script>
+  <script src="net.js?v=3"></script>
+  <script src="game.js?v=3"></script>
+</body>
+</html>
