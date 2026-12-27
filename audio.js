@@ -183,6 +183,7 @@
       gain.gain.setValueAtTime(0.0001, t0);
       gain.gain.linearRampToValueAtTime(Math.max(0.001, peakGain), tAttack);
       gain.gain.exponentialRampToValueAtTime(0.0001, tEnd);
+      gain.gain.linearRampToValueAtTime(0, tEnd + 0.008);
 
       osc.connect(gain);
       gain.connect(this.masterGain);
@@ -399,6 +400,7 @@
       gain.gain.setValueAtTime(0.0001, t0);
       gain.gain.linearRampToValueAtTime(0.026, t0 + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      gain.gain.linearRampToValueAtTime(0, t0 + dur + 0.008);
 
       osc.connect(gain);
       gain.connect(this.masterGain);

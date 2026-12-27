@@ -1195,7 +1195,7 @@
         }
       }
 
-      if (!this._userCustomizedSeats) {
+      if (this.phase === 'lobby' && !this._userCustomizedSeats) {
         this._autoAssignSeats(players);
       }
     }
@@ -1718,7 +1718,10 @@
       this._clearAllTimers();
       Audio.clearHopSequences();
       if (options) Object.assign(this.options, options);
-      if (Array.isArray(seats)) this.seatAssignments = seats.map((s) => ({ ...s }));
+      if (Array.isArray(seats)) {
+        this.seatAssignments = seats.map((s) => ({ ...s }));
+        if (!Net.isHost) this._userCustomizedSeats = true;
+      }
       this.state = state;
       this.phase = 'playing';
       this.isRolling = false;
@@ -1763,7 +1766,10 @@
 
       if (msg.kind === 'LOBBY_CONFIG' && !Net.isHost) {
         if (msg.options) Object.assign(this.options, msg.options);
-        if (Array.isArray(msg.seats)) this.seatAssignments = msg.seats.map((s) => ({ ...s }));
+        if (Array.isArray(msg.seats)) {
+          this.seatAssignments = msg.seats.map((s) => ({ ...s }));
+          this._userCustomizedSeats = true;
+        }
         if (msg.hostPhase === 'lobby' && this.phase !== 'lobby') {
           this._enterLobby();
         } else {
@@ -1803,7 +1809,10 @@
 
       if (msg.kind === 'MATCH_SYNC' && msg.state && !Net.isHost) {
         if (msg.options) Object.assign(this.options, msg.options);
-        if (Array.isArray(msg.seats)) this.seatAssignments = msg.seats.map((s) => ({ ...s }));
+        if (Array.isArray(msg.seats)) {
+          this.seatAssignments = msg.seats.map((s) => ({ ...s }));
+          this._userCustomizedSeats = true;
+        }
         this.state = msg.state;
         if (this.phase !== 'playing') {
           this._beginMatch(this.state, this.seatAssignments, this.options);
