@@ -503,22 +503,24 @@
       };
     }
 
-    const bonusRoll = !seatDone && (dice === 6 || move.to === meta.finishProg || captured.length > 0);
+    // Only rolling a 6 grants an extra dice roll; non-6 rolls (e.g. 2, 4) always pass the turn.
+    const bonusRoll = !seatDone && dice === 6;
     if (bonusRoll) {
       state.phase = 'ROLL';
       state.turnNumber++;
-      state.lastActionText = captured.length > 0
-        ? `${meta.seatsCfg[seatIdx].label} captured & gets a bonus roll!`
-        : move.to === meta.finishProg
-          ? `${meta.seatsCfg[seatIdx].label} reached Home! Bonus roll!`
-          : `${meta.seatsCfg[seatIdx].label} rolled 6! Roll again!`;
+      state.lastActionText = `${meta.seatsCfg[seatIdx].label} rolled 6! Roll again!`;
     } else {
       state.consecutiveSixes = 0;
       const nextSeat = findNextActiveSeat(state.seats, seatIdx, meta.finishProg);
       state.turnSeat = nextSeat >= 0 ? nextSeat : seatIdx;
       state.phase = 'ROLL';
       state.turnNumber++;
-      state.lastActionText = `${meta.seatsCfg[state.turnSeat].label}'s turn!`;
+      const nextLabel = meta.seatsCfg[state.turnSeat].label;
+      state.lastActionText = captured.length > 0
+        ? `${meta.seatsCfg[seatIdx].label} captured! ${nextLabel}'s turn!`
+        : move.to === meta.finishProg
+          ? `${meta.seatsCfg[seatIdx].label} reached Home! ${nextLabel}'s turn!`
+          : `${nextLabel}'s turn!`;
     }
 
     return {

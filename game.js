@@ -105,6 +105,7 @@
       this._rafId = null;
       this._lastRollReqAt = 0;
       this._lastMoveReqAt = 0;
+      this._lastDicePointerDownAt = 0;
 
       this._cacheDom();
       this._applyPrefs();
@@ -503,6 +504,9 @@
         if (e && e.type === 'pointerdown') {
           if (e.isPrimary === false) return;
           if (e.pointerType === 'mouse' && e.button !== 0) return;
+          this._lastDicePointerDownAt = performance.now();
+        } else if (e && e.type === 'click' && performance.now() - this._lastDicePointerDownAt < 800) {
+          return;
         }
         this.requestRoll();
       };
@@ -793,6 +797,9 @@
           if (ev && ev.type === 'pointerdown') {
             if (ev.isPrimary === false) return;
             if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+            this._lastDicePointerDownAt = performance.now();
+          } else if (ev && ev.type === 'click' && performance.now() - this._lastDicePointerDownAt < 800) {
+            return;
           }
           if (this._isMyTurn() && this.state && this.state.turnSeat === s.idx && this.state.phase === 'ROLL') {
             this.requestRoll();
@@ -1757,6 +1764,7 @@
       this.isRolling = false;
       this._lastRollReqAt = 0;
       this._lastMoveReqAt = 0;
+      this._lastDicePointerDownAt = 0;
       this.dom.btnRollDice.classList.remove('rolling');
       this.tokenAnims.clear();
       Audio.stopMusic();
@@ -1782,6 +1790,7 @@
       this.isRolling = false;
       this._lastRollReqAt = 0;
       this._lastMoveReqAt = 0;
+      this._lastDicePointerDownAt = 0;
       this._lastTickSec = -1;
       this._lastTurnCueKey = '';
       this.dom.btnRollDice.classList.remove('rolling');
