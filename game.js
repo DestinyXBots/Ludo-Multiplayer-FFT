@@ -1132,6 +1132,7 @@
       if (this.phase === 'playing') {
         this._syncMatchPlayerCardsStructure();
         this._rebuildOverlayNodes();
+        this._maybeScheduleTurnAutomation();
       }
     }
 
@@ -1898,6 +1899,7 @@
             this._scheduleAutoSingleMove(seatIdx, res.legalMoves[0].tokenIdx, 240);
           } else {
             this._resetTurnDeadline();
+            this._maybeScheduleTurnAutomation();
           }
         } else {
           this._resetTurnDeadline();
@@ -2080,6 +2082,25 @@
       if (!seat) return;
       if (seat.type === 'bot') {
         this._scheduleBotAction(480);
+        return;
+      }
+      if (seat.type === 'human' && seat.playerId && seat.playerId !== Net.clientId) {
+        const pInfo = Net.players.get(seat.playerId);
+        if (pInfo && !pInfo.online && !this._botTimer && !this.isRolling && this.tokenAnims.size === 0) {
+          this._botTimer = global.setTimeout(() => {
+            this._botTimer = null;
+            if (this.phase !== 'playing' || !this.state || !Net.isHost) return;
+            const cur = this.state.seats[this.state.turnSeat];
+            const latestP = cur && cur.playerId ? Net.players.get(cur.playerId) : null;
+            if (!cur || cur.idx !== seat.idx || !latestP || latestP.online) return;
+            if (this.state.phase === 'ROLL') {
+              this._executeHostRoll(cur.idx);
+            } else if (this.state.phase === 'MOVE') {
+              const tok = Core.chooseBotMove(this.state, cur.idx, this.state.dice);
+              if (tok !== null) this._executeHostMove(cur.idx, tok);
+            }
+          }, 3000);
+        }
       }
     }
 
@@ -2309,13 +2330,18 @@
 
       const seat = this.state.seats[this.state.turnSeat];
       const legal = Core.getLegalMoves(this.state, seat.idx, this.state.dice);
+      const meta = this._getMeta();
+      const scaleMult = meta.maxSeats <= 4 ? 1 : meta.maxSeats <= 6 ? 0.88 : 0.74;
+      const headOffset = 0.26 * scaleMult;
       const now = performance.now();
       let bestToken = null;
       let bestDist = 0.88;
 
       for (const m of legal) {
         const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
-        const d = Math.hypot(pos.gx - gx, pos.gy - gy);
+        const dTip = Math.hypot(pos.gx - gx, pos.gy - gy);
+        const dHead = Math.hypot(pos.gx - gx, pos.gy - headOffset - gy);
+        const d = Math.min(dTip, dHead);
         if (d < bestDist) {
           bestDist = d;
           bestToken = m.tokenIdx;

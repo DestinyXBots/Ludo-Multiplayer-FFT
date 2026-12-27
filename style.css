@@ -1331,11 +1331,13 @@ body {
 
 .lk-avatar-slot .f4t-avatar-frame {
   width: 100%;
+  max-width: 100%;
   height: 100%;
 }
 
 .lk-name-slot .f4t-name-frame {
   width: 100%;
+  max-width: 100%;
   height: 15px;
 }
 
