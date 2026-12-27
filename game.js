@@ -204,6 +204,10 @@
       Net.on('players', ({ players }) => this._onPlayersUpdated(players));
       Net.on('hostChange', ({ isHost }) => {
         this._syncHostPermissionsUi();
+        if (this.phase === 'lobby') {
+          this._renderLobbyPeers(Net.getPlayersArray());
+          this._renderLobbySeats(true);
+        }
         if (isHost) {
           this.showToast('You are now the Match Host!');
           if (this.phase === 'playing') {
@@ -1127,15 +1131,16 @@
       }
 
       portal.classList.remove('hidden');
+      portal.style.width = '';
       const rect = anchorBtn.getBoundingClientRect();
       const vw = global.innerWidth;
       const vh = global.innerHeight;
-      const pw = Math.max(rect.width, portal.offsetWidth || 220);
+      const finalW = Math.min(280, vw - 16, Math.round(Math.max(rect.width, portal.offsetWidth || 220)));
+      portal.style.width = `${finalW}px`;
       const ph = portal.offsetHeight || 220;
-      const left = Math.max(8, Math.min(vw - pw - 8, rect.left));
+      const left = Math.max(8, Math.min(vw - finalW - 8, rect.left));
       const openBelow = rect.bottom + ph + 8 <= vh || rect.top < ph + 8;
       const top = openBelow ? Math.min(vh - ph - 8, rect.bottom + 4) : Math.max(8, rect.top - ph - 4);
-      portal.style.width = `${Math.min(280, Math.round(pw))}px`;
       portal.style.left = `${Math.round(left)}px`;
       portal.style.top = `${Math.round(top)}px`;
     }
