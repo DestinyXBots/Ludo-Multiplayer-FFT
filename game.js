@@ -103,6 +103,8 @@
       this._moveTimers = new Set();
       this._toastTimer = null;
       this._rafId = null;
+      this._lastRollReqAt = 0;
+      this._lastMoveReqAt = 0;
 
       this._cacheDom();
       this._applyPrefs();
@@ -497,7 +499,15 @@
         this.showToast(changed ? 'Open slots filled with AI Bots' : 'No open slots to fill');
       });
 
-      this.dom.btnRollDice.addEventListener('click', () => this.requestRoll());
+      const onDiceTrigger = (e) => {
+        if (e && e.type === 'pointerdown') {
+          if (e.isPrimary === false) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+        }
+        this.requestRoll();
+      };
+      this.dom.btnRollDice.addEventListener('pointerdown', onDiceTrigger);
+      this.dom.btnRollDice.addEventListener('click', onDiceTrigger);
       this.dom.canvas.addEventListener('pointerdown', (e) => this._onCanvasClick(e));
       this.dom.canvas.addEventListener('pointermove', (e) => this._onCanvasMove(e));
       this.dom.canvas.addEventListener('pointerleave', () => {
@@ -510,19 +520,56 @@
           this._closeSeatPicker();
           return;
         }
-        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+        if (e.repeat) return;
         if (
-          e.code === 'Space' &&
-          this.phase === 'playing' &&
-          this.state &&
-          this.state.phase !== 'GAMEOVER'
+          e.target &&
+          (e.target.tagName === 'INPUT' ||
+            e.target.tagName === 'SELECT' ||
+            e.target.tagName === 'TEXTAREA' ||
+            e.target.isContentEditable)
         ) {
-          e.preventDefault();
-          this.requestRoll();
-        } else if (e.code === 'KeyM') {
+          return;
+        }
+        if (e.code === 'KeyM') {
           Audio.unlock();
           Audio.toggleMute();
           this._syncAudioUi();
+          return;
+        }
+        if (this.phase !== 'playing' || !this.state || this.state.phase === 'GAMEOVER') return;
+
+        const targetBtn = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (targetBtn && targetBtn !== this.dom.btnRollDice) return;
+
+        if (e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
+          if (!this._isMyTurn() || this.isRolling) return;
+          if (this.state.phase === 'ROLL') {
+            this.requestRoll();
+          } else if (this.state.phase === 'MOVE') {
+            const legal = Core.getLegalMoves(this.state, this.state.turnSeat, this.state.dice);
+            if (!legal.length) return;
+            const chosen = Core.chooseBotMove(this.state, this.state.turnSeat, this.state.dice);
+            this.requestTokenMove(chosen !== null ? chosen : legal[0].tokenIdx);
+          }
+          return;
+        }
+
+        let keyTokenIdx = -1;
+        if (e.code === 'Digit1' || e.code === 'Numpad1') keyTokenIdx = 0;
+        else if (e.code === 'Digit2' || e.code === 'Numpad2') keyTokenIdx = 1;
+        else if (e.code === 'Digit3' || e.code === 'Numpad3') keyTokenIdx = 2;
+        else if (e.code === 'Digit4' || e.code === 'Numpad4') keyTokenIdx = 3;
+
+        if (keyTokenIdx >= 0 && this.state.phase === 'MOVE' && this._isMyTurn() && !this.isRolling) {
+          const legal = Core.getLegalMoves(this.state, this.state.turnSeat, this.state.dice);
+          if (!legal.length) return;
+          e.preventDefault();
+          const exact = legal.find((m) => m.tokenIdx === keyTokenIdx);
+          const pick = exact || (legal.length === 1 ? legal[0] : legal[keyTokenIdx]);
+          if (pick) {
+            this.requestTokenMove(pick.tokenIdx);
+          }
         }
       });
     }
@@ -742,11 +789,17 @@
         const card = document.createElement('div');
         card.className = 'lk-card';
         card.dataset.seat = String(s.idx);
-        card.addEventListener('click', () => {
+        const onCardRollTap = (ev) => {
+          if (ev && ev.type === 'pointerdown') {
+            if (ev.isPrimary === false) return;
+            if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+          }
           if (this._isMyTurn() && this.state && this.state.turnSeat === s.idx && this.state.phase === 'ROLL') {
             this.requestRoll();
           }
-        });
+        };
+        card.addEventListener('pointerdown', onCardRollTap);
+        card.addEventListener('click', onCardRollTap);
 
         const stats = document.createElement('div');
         stats.className = 'lk-card-stats';
@@ -1702,6 +1755,8 @@
       this._lastMatchCardsSig = '';
       this.phase = 'lobby';
       this.isRolling = false;
+      this._lastRollReqAt = 0;
+      this._lastMoveReqAt = 0;
       this.dom.btnRollDice.classList.remove('rolling');
       this.tokenAnims.clear();
       Audio.stopMusic();
@@ -1725,6 +1780,8 @@
       this.state = state;
       this.phase = 'playing';
       this.isRolling = false;
+      this._lastRollReqAt = 0;
+      this._lastMoveReqAt = 0;
       this._lastTickSec = -1;
       this._lastTurnCueKey = '';
       this.dom.btnRollDice.classList.remove('rolling');
@@ -1818,6 +1875,8 @@
           this._beginMatch(this.state, this.seatAssignments, this.options);
           if (this.state.phase === 'GAMEOVER') this._showResultsModal();
         } else {
+          this._lastRollReqAt = 0;
+          this._lastMoveReqAt = 0;
           this._onMatchStateRefreshed();
           if (this.state.phase === 'GAMEOVER') this._showResultsModal();
         }
@@ -1865,8 +1924,8 @@
     requestRoll() {
       if (!this._isMyTurn() || this.state.phase !== 'ROLL' || this.isRolling) return;
       const now = performance.now();
-      if (!Net.isHost && Net.transport !== 'solo' && this._lastNetReqAt && now - this._lastNetReqAt < 650) return;
-      this._lastNetReqAt = now;
+      if (!Net.isHost && Net.transport !== 'solo' && this._lastRollReqAt && now - this._lastRollReqAt < 650) return;
+      this._lastRollReqAt = now;
       Audio.unlock();
       if (Net.isHost || Net.transport === 'solo') {
         this._executeHostRoll(this.state.turnSeat);
@@ -1878,8 +1937,8 @@
     requestTokenMove(tokenIdx) {
       if (!this._isMyTurn() || this.state.phase !== 'MOVE' || this.isRolling) return;
       const now = performance.now();
-      if (!Net.isHost && Net.transport !== 'solo' && this._lastNetReqAt && now - this._lastNetReqAt < 500) return;
-      this._lastNetReqAt = now;
+      if (!Net.isHost && Net.transport !== 'solo' && this._lastMoveReqAt && now - this._lastMoveReqAt < 400) return;
+      this._lastMoveReqAt = now;
       Audio.unlock();
       if (Net.isHost || Net.transport === 'solo') {
         this._executeHostMove(this.state.turnSeat, tokenIdx);
@@ -1985,6 +2044,8 @@
           this.dom.btnRollDice.classList.remove('rolling');
           this.diceAnimVal = finalVal;
           this.dom.diceFace.setAttribute('data-val', String(finalVal));
+          this._lastRollReqAt = 0;
+          this._lastMoveReqAt = 0;
           this._onMatchStateRefreshed();
           if (onDone) onDone();
         }
@@ -2028,6 +2089,8 @@
           Audio.play('bonus');
         }
 
+        this._lastRollReqAt = 0;
+        this._lastMoveReqAt = 0;
         this._onMatchStateRefreshed();
 
         if (this.state && this.state.phase === 'GAMEOVER') {
@@ -2174,8 +2237,8 @@
           ? 'Match Complete!'
           : myTurn
             ? this.state.phase === 'ROLL'
-              ? 'YOUR TURN — Tap Center Dice!'
-              : 'YOUR TURN — Tap a glowing token!'
+              ? 'YOUR TURN — Tap Center Dice (or Space)!'
+              : 'YOUR TURN — Tap glowing token (or Space / 1–4)!'
             : `${cfg.label}'s Turn`;
       this.dom.lastActionText.textContent = this.state.lastActionText || '';
 
@@ -2255,7 +2318,7 @@
 
       const meta = this._getMeta();
       const mult = meta.boardType === 'classic4' ? 0.088 : 0.102;
-      const hubPx = Math.max(28, Math.round(size * mult));
+      const hubPx = Math.max(32, Math.round(size * mult));
       document.documentElement.style.setProperty('--hub-dice-px', `${hubPx}px`);
     }
 
@@ -2331,6 +2394,7 @@
     }
 
     _pickCanvasLegalToken(ev) {
+      if (!ev || ev.isPrimary === false) return null;
       if (!this._isMyTurn() || !this.state || this.state.phase !== 'MOVE' || this.isRolling) return null;
       const rect = this.dom.canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return null;
@@ -2344,7 +2408,7 @@
       const headOffset = 0.26 * scaleMult;
       const now = performance.now();
       let bestToken = null;
-      let bestDist = 0.88;
+      let bestDist = ev.pointerType === 'touch' || ev.pointerType === 'pen' ? 1.24 : 0.94;
 
       for (const m of legal) {
         const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
@@ -2365,6 +2429,21 @@
     }
 
     _onCanvasClick(ev) {
+      if (!ev || ev.isPrimary === false) return;
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+
+      if (this._isMyTurn() && this.state && this.state.phase === 'ROLL' && !this.isRolling) {
+        const rect = this.dom.canvas.getBoundingClientRect();
+        if (rect.width && rect.height) {
+          const gx = ((ev.clientX - rect.left) / rect.width) * BOARD_CELLS;
+          const gy = ((ev.clientY - rect.top) / rect.height) * BOARD_CELLS;
+          if (Math.hypot(gx - 7.5, gy - 7.5) <= 1.55) {
+            this.requestRoll();
+            return;
+          }
+        }
+      }
+
       const bestToken = this._pickCanvasLegalToken(ev);
       if (bestToken !== null) {
         this._hoverTokenIdx = null;
