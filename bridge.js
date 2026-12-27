@@ -116,6 +116,10 @@
       iframe.style.border = 'none';
       iframe.style.background = 'transparent';
       iframe.style.pointerEvents = 'none';
+      iframe.style.display = 'block';
+      iframe.style.flexShrink = '0';
+      if (styles.width) iframe.style.width = String(styles.width);
+      if (styles.height) iframe.style.height = String(styles.height);
       return iframe;
     }
 

@@ -3,48 +3,51 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0f172a" />
+  <meta name="theme-color" content="#0b183d" />
   <title>Ludo Arena — Free4Talk Multiplayer</title>
   <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
-  <div id="app">
-    <!-- Top Compact Header Bar -->
+  <div id="app" class="ludo-bg">
+    <!-- Floating Ludo King Corner Controls & Center Turn Banner -->
     <header id="topbar" class="topbar">
       <div class="topbar-left">
-        <img src="icon.png" alt="Ludo Arena" class="topbar-icon" width="24" height="24" />
-        <span class="topbar-title">LUDO ARENA</span>
-        <span id="badge-transport" class="badge badge-info">Solo + Bots</span>
-        <span id="badge-role" class="badge badge-host">HOST</span>
-        <span id="room-code-pill" class="badge badge-room hidden">ROOM: F4T</span>
+        <button id="btn-lobby-back" type="button" class="gold-icon-btn hidden" title="Back to Lobby" aria-label="Back to Lobby">↩</button>
+        <div class="topbar-badges">
+          <img src="icon.png" alt="Ludo Arena" class="topbar-icon" width="22" height="22" />
+          <span class="topbar-title">LUDO ARENA</span>
+          <span id="badge-transport" class="badge badge-info">Solo + Bots</span>
+          <span id="badge-role" class="badge badge-host">HOST</span>
+          <span id="room-code-pill" class="badge badge-room hidden">ROOM: F4T</span>
+          <span id="mode-pill-mini" class="badge badge-mode">4P FFA</span>
+        </div>
       </div>
+
+      <div id="turn-banner-pill" class="turn-banner-pill hidden" aria-live="polite">
+        <span id="dice-hint" class="dice-hint">Click Dice or press Space</span>
+        <span class="banner-sep">&bull;</span>
+        <span id="last-action-text" class="last-action-text">Ready to roll!</span>
+      </div>
+
       <div class="topbar-right">
-        <button id="btn-mute" type="button" class="icon-btn" title="Mute / Unmute (M)" aria-label="Toggle Sound">🔊</button>
-        <button id="btn-lobby-back" type="button" class="sec-btn hidden">Lobby</button>
+        <span id="turn-timer-pill" class="timer-pill hidden">25s</span>
+        <button id="btn-music-top" type="button" class="gold-icon-btn" title="Toggle Background Music" aria-label="Toggle Music">🎵</button>
+        <button id="btn-mute" type="button" class="gold-icon-btn" title="Mute / Unmute All Audio (M)" aria-label="Toggle Sound">🔊</button>
       </div>
     </header>
 
-    <!-- Main Match Workspace (Board + Interactive Dice/Team Side Panel) -->
+    <!-- Main Ludo King Match Stage: Flanking Player Wings + Hero Centered Board w/ Hub Dice -->
     <main id="match-stage" class="match-stage">
+      <aside id="wing-left" class="player-wing wing-left" aria-label="Left Side Players"></aside>
+
       <section class="board-wrap" aria-label="Ludo Game Board">
         <div id="board-stage" class="board-stage">
           <canvas id="ludo-canvas" width="720" height="720" aria-label="Ludo Board Canvas"></canvas>
-          <!-- Free4Talk Profile iframes are overlaid here in real CSS coordinates synced to Canvas -->
+          <!-- Cached Free4Talk Profile Nameplate & Token-Follower Overlays synced to Canvas coordinates -->
           <div id="canvas-profile-overlay" class="canvas-profile-overlay" aria-hidden="true"></div>
-        </div>
-      </section>
-
-      <aside id="side-panel" class="side-panel" aria-label="Match Controls and Players">
-        <!-- Dice & Turn Control Box -->
-        <div class="panel-card dice-card">
-          <div class="turn-header">
-            <span class="panel-kicker">CURRENT TURN</span>
-            <span id="turn-timer-pill" class="timer-pill hidden">25s</span>
-          </div>
-          <div id="turn-player-display" class="turn-player-display"></div>
-
-          <div class="dice-row">
+          <!-- Center Hub Interactive 3D Dice (matches Ludo King center socket) -->
+          <div id="center-dice-hub" class="center-dice-hub">
             <button id="btn-roll-dice" type="button" class="dice-btn" aria-label="Roll Dice">
               <span id="dice-face" class="dice-face" data-val="6">
                 <span class="pip"></span><span class="pip"></span><span class="pip"></span>
@@ -52,22 +55,12 @@
                 <span class="pip"></span><span class="pip"></span><span class="pip"></span>
               </span>
             </button>
-            <div class="dice-status-col">
-              <div id="dice-hint" class="dice-hint">Click Dice or press Space</div>
-              <div id="last-action-text" class="last-action-text">Ready to roll!</div>
-            </div>
+            <span id="roll-prompt-tag" class="roll-prompt-tag hidden">ROLL</span>
           </div>
         </div>
+      </section>
 
-        <!-- Match Seats & Teams Status -->
-        <div class="panel-card roster-card">
-          <div class="roster-head">
-            <span class="panel-kicker">SEATS &amp; TEAMS</span>
-            <span id="mode-pill-mini" class="mini-pill">FFA</span>
-          </div>
-          <div id="match-roster" class="match-roster"></div>
-        </div>
-      </aside>
+      <aside id="wing-right" class="player-wing wing-right" aria-label="Right Side Players"></aside>
     </main>
 
     <!-- Lobby Overlay (Custom Teams, Open/Join Seat Positions, Free4Talk Profiles) -->
@@ -78,7 +71,7 @@
             <img src="icon.png" alt="Ludo Arena Icon" class="lobby-logo" width="44" height="44" />
             <div>
               <h1 class="lobby-title">LUDO ARENA</h1>
-              <p class="lobby-sub">Custom Teams &bull; Open Player Positions &bull; Live Free4Talk Profiles</p>
+              <p class="lobby-sub">Classic 4P &bull; Ludo King 6P &bull; Grand 8P &bull; Open Seats &bull; Free4Talk Profiles</p>
             </div>
           </div>
           <div class="lobby-header-actions">
@@ -95,67 +88,69 @@
           </div>
         </div>
 
-        <div class="lobby-options-bar">
-          <div class="opt-group">
-            <span class="opt-label">PLAYERS (2–8)</span>
-            <div class="pill-group" id="opt-max-players">
-              <button type="button" class="choice-pill" data-players="2">2P</button>
-              <button type="button" class="choice-pill active" data-players="4">4P</button>
-              <button type="button" class="choice-pill" data-players="6">6P</button>
-              <button type="button" class="choice-pill" data-players="8">8P</button>
-              <div class="players-stepper">
-                <button id="btn-players-minus" type="button" class="mini-btn" aria-label="Decrease players">−</button>
-                <span id="players-count-val" class="players-count-val">4</span>
-                <button id="btn-players-plus" type="button" class="mini-btn" aria-label="Increase players">+</button>
+        <div class="lobby-scroll-body">
+          <div class="lobby-options-bar">
+            <div class="opt-group">
+              <span class="opt-label">PLAYERS (2–8)</span>
+              <div class="pill-group" id="opt-max-players">
+                <button type="button" class="choice-pill" data-players="2">2P</button>
+                <button type="button" class="choice-pill active" data-players="4">4P</button>
+                <button type="button" class="choice-pill" data-players="6">6P</button>
+                <button type="button" class="choice-pill" data-players="8">8P</button>
+                <div class="players-stepper">
+                  <button id="btn-players-minus" type="button" class="mini-btn" aria-label="Decrease players">−</button>
+                  <span id="players-count-val" class="players-count-val">4</span>
+                  <button id="btn-players-plus" type="button" class="mini-btn" aria-label="Increase players">+</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="opt-group">
+              <span class="opt-label">GAME MODE</span>
+              <div id="opt-team-mode" class="pill-group">
+                <button type="button" class="choice-pill active" data-team-mode="ffa">Free for All</button>
+                <button type="button" class="choice-pill" data-team-mode="teams">Custom Teams</button>
+              </div>
+            </div>
+
+            <div class="opt-group">
+              <span class="opt-label">START</span>
+              <div id="opt-quick-start" class="pill-group">
+                <button type="button" class="choice-pill active" data-quick="0">Classic</button>
+                <button type="button" class="choice-pill" data-quick="1">Quick (1 Out)</button>
+              </div>
+            </div>
+
+            <div class="opt-group">
+              <span class="opt-label">TURN TIMER</span>
+              <div id="opt-turn-timer" class="pill-group">
+                <button type="button" class="choice-pill" data-sec="0">Off</button>
+                <button type="button" class="choice-pill" data-sec="15">15s</button>
+                <button type="button" class="choice-pill active" data-sec="25">25s</button>
+                <button type="button" class="choice-pill" data-sec="40">40s</button>
               </div>
             </div>
           </div>
 
-          <div class="opt-group">
-            <span class="opt-label">GAME MODE</span>
-            <div id="opt-team-mode" class="pill-group">
-              <button type="button" class="choice-pill active" data-team-mode="ffa">Free for All</button>
-              <button type="button" class="choice-pill" data-team-mode="teams">Custom Teams</button>
+          <!-- Connected Room Participants & Quick Seat Controls -->
+          <div class="peers-strip">
+            <div class="peers-strip-left">
+              <span class="opt-label">ROOM PLAYERS</span>
+              <div id="lobby-peers" class="lobby-peers"></div>
+            </div>
+            <div id="host-seat-actions" class="peers-actions">
+              <button id="btn-open-slots" type="button" class="mini-btn" title="Open empty/bot slots for guests to join">🔓 Open Slots</button>
+              <button id="btn-fill-bots" type="button" class="mini-btn" title="Fill open slots with AI Bots">🤖 Fill Open w/ Bots</button>
             </div>
           </div>
 
-          <div class="opt-group">
-            <span class="opt-label">START</span>
-            <div id="opt-quick-start" class="pill-group">
-              <button type="button" class="choice-pill active" data-quick="0">Classic</button>
-              <button type="button" class="choice-pill" data-quick="1">Quick (1 Out)</button>
-            </div>
-          </div>
-
-          <div class="opt-group">
-            <span class="opt-label">TURN TIMER</span>
-            <div id="opt-turn-timer" class="pill-group">
-              <button type="button" class="choice-pill" data-sec="0">Off</button>
-              <button type="button" class="choice-pill" data-sec="15">15s</button>
-              <button type="button" class="choice-pill active" data-sec="25">25s</button>
-              <button type="button" class="choice-pill" data-sec="40">40s</button>
-            </div>
-          </div>
+          <!-- 2–8 Custom Color Seats (Open/Closed/Bot or Free4Talk Profile Selection + Custom Teams) -->
+          <div id="seat-grid" class="seat-grid"></div>
         </div>
-
-        <!-- Connected Room Participants & Quick Seat Controls -->
-        <div class="peers-strip">
-          <div class="peers-strip-left">
-            <span class="opt-label">ROOM PLAYERS</span>
-            <div id="lobby-peers" class="lobby-peers"></div>
-          </div>
-          <div id="host-seat-actions" class="peers-actions">
-            <button id="btn-open-slots" type="button" class="mini-btn" title="Open empty/bot slots for guests to join">🔓 Open Slots</button>
-            <button id="btn-fill-bots" type="button" class="mini-btn" title="Fill open slots with AI Bots">🤖 Fill Open w/ Bots</button>
-          </div>
-        </div>
-
-        <!-- 2–8 Custom Color Seats (Open/Closed/Bot or Free4Talk Profile Selection + Custom Teams) -->
-        <div id="seat-grid" class="seat-grid"></div>
 
         <div class="lobby-footer">
           <div id="lobby-hint" class="lobby-hint">
-            Host can assign players or mark seats Open for Guests to join &bull; Custom Teams (A/B/C/D).
+            Host assigns players or marks seats Open for Guests to join &bull; Custom Teams (A/B/C/D).
           </div>
           <button id="btn-start-match" type="button" class="play-btn">▶ START MATCH</button>
         </div>
@@ -179,10 +174,10 @@
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>
 
-  <script src="audio.js?v=6"></script>
-  <script src="bridge.js?v=6"></script>
-  <script src="ludo-core.js?v=6"></script>
-  <script src="net.js?v=6"></script>
-  <script src="game.js?v=6"></script>
+  <script src="audio.js?v=7"></script>
+  <script src="bridge.js?v=7"></script>
+  <script src="ludo-core.js?v=7"></script>
+  <script src="net.js?v=7"></script>
+  <script src="game.js?v=7"></script>
 </body>
 </html>

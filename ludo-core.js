@@ -1,232 +1,283 @@
 /**
- * ludo-core.js — Dual-Board Ludo Rules Engine (Classic 4P Cross + Grand 8P Ring)
- * Supports 2–8 custom seats, custom teams (A/B/C/D), safe stars, triple-6, and smart AI Bots.
+ * ludo-core.js — Authoritative Ludo Arena Rules & Board Engine
+ * Supports 3 authentic Ludo King board topologies:
+ * - 'classic4' (2–4 players): 15x15 classic cross board, 52 outer track tiles, 4 corner yards
+ * - 'hex6'     (5–6 players): 6-arm radial dodecagon board, 66 outer tiles, 6 triangular yards
+ * - 'octagon8' (7–8 players): 8-arm radial hexadecagon board, 88 outer tiles, 8 triangular yards
  */
 (function (global) {
   'use strict';
 
-  // ==================== CLASSIC 4-PLAYER BOARD (15x15 Cross) ====================
-  const SEAT_CONFIG_4 = [
-    {
-      idx: 0,
-      key: 'red',
-      label: 'Red',
-      color: '#ef4444',
-      dark: '#b91c1c',
-      light: '#fee2e2',
-      startTrack: 0,
-      defaultTeam: 'A',
-      yardOrigin: [0, 0],
-      nameAnchor: [3.0, 0.72],
-      yardTokens: [
-        [2.05, 2.35],
-        [3.95, 2.35],
-        [2.05, 4.15],
-        [3.95, 4.15],
-      ],
-      homeColumn: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],
-      finishCell: [6.35, 7.5],
-    },
-    {
-      idx: 1,
-      key: 'green',
-      label: 'Green',
-      color: '#22c55e',
-      dark: '#15803d',
-      light: '#dcfce7',
-      startTrack: 13,
-      defaultTeam: 'B',
-      yardOrigin: [9, 0],
-      nameAnchor: [12.0, 0.72],
-      yardTokens: [
-        [11.05, 2.35],
-        [12.95, 2.35],
-        [11.05, 4.15],
-        [12.95, 4.15],
-      ],
-      homeColumn: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],
-      finishCell: [7.5, 6.35],
-    },
-    {
-      idx: 2,
-      key: 'yellow',
-      label: 'Yellow',
-      color: '#eab308',
-      dark: '#a16207',
-      light: '#fef9c3',
-      startTrack: 26,
-      defaultTeam: 'A',
-      yardOrigin: [9, 9],
-      nameAnchor: [12.0, 14.28],
-      yardTokens: [
-        [11.05, 10.75],
-        [12.95, 10.75],
-        [11.05, 12.55],
-        [12.95, 12.55],
-      ],
-      homeColumn: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
-      finishCell: [8.65, 7.5],
-    },
-    {
-      idx: 3,
-      key: 'blue',
-      label: 'Blue',
-      color: '#3b82f6',
-      dark: '#1d4ed8',
-      light: '#dbeafe',
-      startTrack: 39,
-      defaultTeam: 'B',
-      yardOrigin: [0, 9],
-      nameAnchor: [3.0, 14.28],
-      yardTokens: [
-        [2.05, 10.75],
-        [3.95, 10.75],
-        [2.05, 12.55],
-        [3.95, 12.55],
-      ],
-      homeColumn: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]],
-      finishCell: [7.5, 8.65],
-    },
-  ];
-
-  const TRACK_COORDS_4 = [
-    [1, 6], [2, 6], [3, 6], [4, 6], [5, 6],
-    [6, 5], [6, 4], [6, 3], [6, 2], [6, 1], [6, 0],
-    [7, 0], [8, 0],
-    [8, 1], [8, 2], [8, 3], [8, 4], [8, 5],
-    [9, 6], [10, 6], [11, 6], [12, 6], [13, 6], [14, 6],
-    [14, 7], [14, 8],
-    [13, 8], [12, 8], [11, 8], [10, 8], [9, 8],
-    [8, 9], [8, 10], [8, 11], [8, 12], [8, 13], [8, 14],
-    [7, 14], [6, 14],
-    [6, 13], [6, 12], [6, 11], [6, 10], [6, 9],
-    [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8],
-    [0, 7], [0, 6],
-  ];
-
-  const SAFE_4 = new Set([0, 8, 13, 21, 26, 34, 39, 47]);
-  const START_4 = { 0: 0, 13: 1, 26: 2, 39: 3 };
-  const STAR_4 = new Set([8, 21, 34, 47]);
-
-  // ==================== GRAND 8-PLAYER RING BOARD (in [0..15] Grid Space) ====================
-  const OCT_PALETTE = [
-    { key: 'red', label: 'Red', color: '#ef4444', dark: '#b91c1c', light: '#fee2e2' },
-    { key: 'orange', label: 'Orange', color: '#f97316', dark: '#c2410c', light: '#ffedd5' },
-    { key: 'green', label: 'Green', color: '#22c55e', dark: '#15803d', light: '#dcfce7' },
-    { key: 'teal', label: 'Teal', color: '#14b8a6', dark: '#0f766e', light: '#ccfbf1' },
+  const CLASSIC_PALETTE = [
+    { key: 'red',    label: 'Red',    color: '#ef4444', dark: '#991b1b', light: '#fee2e2' },
+    { key: 'green',  label: 'Green',  color: '#22c55e', dark: '#15803d', light: '#dcfce7' },
     { key: 'yellow', label: 'Yellow', color: '#eab308', dark: '#a16207', light: '#fef9c3' },
-    { key: 'pink', label: 'Pink', color: '#ec4899', dark: '#be185d', light: '#fce7f3' },
-    { key: 'blue', label: 'Blue', color: '#3b82f6', dark: '#1d4ed8', light: '#dbeafe' },
+    { key: 'blue',   label: 'Blue',   color: '#3b82f6', dark: '#1d4ed8', light: '#dbeafe' },
+  ];
+
+  // Matches the 6-player Ludo King layout clockwise from Top (-90°):
+  // Red (Top), Green (Top-Right), Orange (Bottom-Right), Blue (Bottom), Yellow (Bottom-Left), Purple (Top-Left)
+  const HEX_PALETTE = [
+    { key: 'red',    label: 'Red',    color: '#ef4444', dark: '#991b1b', light: '#fee2e2' },
+    { key: 'green',  label: 'Green',  color: '#22c55e', dark: '#15803d', light: '#dcfce7' },
+    { key: 'orange', label: 'Orange', color: '#f97316', dark: '#c2410c', light: '#ffedd5' },
+    { key: 'blue',   label: 'Blue',   color: '#3b82f6', dark: '#1d4ed8', light: '#dbeafe' },
+    { key: 'yellow', label: 'Yellow', color: '#eab308', dark: '#a16207', light: '#fef9c3' },
     { key: 'purple', label: 'Purple', color: '#a855f7', dark: '#7e22ce', light: '#f3e8ff' },
   ];
 
-  const OCT_CENTER = 7.5;
-  const OCT_RING_R = 4.55;
-  const OCT_YARD_R = 5.92;
-
-  const TRACK_COORDS_8 = [];
-  for (let i = 0; i < 40; i++) {
-    const ang = -Math.PI * 0.75 + (i * Math.PI * 2) / 40;
-    TRACK_COORDS_8.push([
-      OCT_CENTER + OCT_RING_R * Math.cos(ang),
-      OCT_CENTER + OCT_RING_R * Math.sin(ang),
-    ]);
-  }
-
-  const SAFE_8 = new Set();
-  const START_8 = {};
-  const STAR_8 = new Set();
-
-  const OCT_NAME_ANCHORS = [
-    [2.1, 1.85],   // 0: Red (Top-Left)
-    [7.5, 0.5],    // 1: Orange (Top)
-    [12.9, 1.85],  // 2: Green (Top-Right)
-    [13.42, 5.92], // 3: Teal (Right, above pod)
-    [12.9, 13.15], // 4: Yellow (Bottom-Right)
-    [7.5, 14.5],   // 5: Pink (Bottom)
-    [2.1, 13.15],  // 6: Blue (Bottom-Left)
-    [1.58, 5.92],  // 7: Purple (Left, above pod)
+  const OCT_PALETTE = [
+    { key: 'red',    label: 'Red',    color: '#ef4444', dark: '#991b1b', light: '#fee2e2' },
+    { key: 'orange', label: 'Orange', color: '#f97316', dark: '#c2410c', light: '#ffedd5' },
+    { key: 'green',  label: 'Green',  color: '#22c55e', dark: '#15803d', light: '#dcfce7' },
+    { key: 'teal',   label: 'Teal',   color: '#14b8a6', dark: '#0f766e', light: '#ccfbf1' },
+    { key: 'yellow', label: 'Yellow', color: '#eab308', dark: '#a16207', light: '#fef9c3' },
+    { key: 'pink',   label: 'Pink',   color: '#ec4899', dark: '#be185d', light: '#fce7f3' },
+    { key: 'blue',   label: 'Blue',   color: '#3b82f6', dark: '#1d4ed8', light: '#dbeafe' },
+    { key: 'purple', label: 'Purple', color: '#a855f7', dark: '#7e22ce', light: '#f3e8ff' },
   ];
 
-  const SEAT_CONFIG_8 = OCT_PALETTE.map((pal, k) => {
-    const ang = -Math.PI * 0.75 + k * (Math.PI / 4);
-    const cos = Math.cos(ang);
-    const sin = Math.sin(ang);
-    const tx = -sin;
-    const ty = cos;
+  // ==================== CLASSIC 4-PLAYER BOARD (15x15) ====================
+  const TRACK_COORDS_4 = [
+    [0, 6], [1, 6], [2, 6], [3, 6], [4, 6], [5, 6],
+    [6, 5], [6, 4], [6, 3], [6, 2], [6, 1], [6, 0],
+    [7, 0],
+    [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5],
+    [9, 6], [10, 6], [11, 6], [12, 6], [13, 6], [14, 6],
+    [14, 7],
+    [14, 8], [13, 8], [12, 8], [11, 8], [10, 8], [9, 8],
+    [8, 9], [8, 10], [8, 11], [8, 12], [8, 13], [8, 14],
+    [7, 14],
+    [6, 14], [6, 13], [6, 12], [6, 11], [6, 10], [6, 9],
+    [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8],
+    [0, 7],
+  ];
 
-    const startTrack = k * 5;
-    const starIdx = k * 5 + 2;
-    SAFE_8.add(startTrack);
-    SAFE_8.add(starIdx);
-    START_8[startTrack] = k;
-    STAR_8.add(starIdx);
+  const SAFE_4 = new Set([1, 9, 14, 22, 27, 35, 40, 48]);
+  const STAR_4 = new Set([9, 22, 35, 48]);
+  const START_4 = { 1: 0, 14: 1, 27: 2, 40: 3 };
 
-    const ycX = OCT_CENTER + OCT_YARD_R * cos;
-    const ycY = OCT_CENTER + OCT_YARD_R * sin;
-    const yardTokens = [
-      [-0.33, -0.31],
-      [0.33, -0.31],
-      [-0.33, 0.31],
-      [0.33, 0.31],
-    ].map(([u, v]) => [ycX + u * tx + v * cos, ycY + u * ty + v * sin]);
+  const SEAT_CONFIG_4 = [
+    {
+      ...CLASSIC_PALETTE[0],
+      idx: 0,
+      startTrack: 1,
+      defaultTeam: 'A',
+      yardOrigin: [0, 0],
+      nameAnchor: [3.0, 0.72],
+      yardCenter: [3.0, 3.0],
+      yardTokens: [[2.15, 2.55], [3.85, 2.55], [2.15, 4.05], [3.85, 4.05]],
+      homeColumn: [[1, 7], [2, 7], [3, 7], [4, 7], [5, 7]],
+      finishCell: [6.48, 7.5],
+    },
+    {
+      ...CLASSIC_PALETTE[1],
+      idx: 1,
+      startTrack: 14,
+      defaultTeam: 'B',
+      yardOrigin: [9, 0],
+      nameAnchor: [12.0, 0.72],
+      yardCenter: [12.0, 3.0],
+      yardTokens: [[11.15, 2.55], [12.85, 2.55], [11.15, 4.05], [12.85, 4.05]],
+      homeColumn: [[7, 1], [7, 2], [7, 3], [7, 4], [7, 5]],
+      finishCell: [7.5, 6.48],
+    },
+    {
+      ...CLASSIC_PALETTE[2],
+      idx: 2,
+      startTrack: 27,
+      defaultTeam: 'A',
+      yardOrigin: [9, 9],
+      nameAnchor: [12.0, 14.28],
+      yardCenter: [12.0, 12.0],
+      yardTokens: [[11.15, 10.95], [12.85, 10.95], [11.15, 12.45], [12.85, 12.45]],
+      homeColumn: [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7]],
+      finishCell: [8.52, 7.5],
+    },
+    {
+      ...CLASSIC_PALETTE[3],
+      idx: 3,
+      startTrack: 40,
+      defaultTeam: 'B',
+      yardOrigin: [0, 9],
+      nameAnchor: [3.0, 14.28],
+      yardCenter: [3.0, 12.0],
+      yardTokens: [[2.15, 10.95], [3.85, 10.95], [2.15, 12.45], [3.85, 12.45]],
+      homeColumn: [[7, 13], [7, 12], [7, 11], [7, 10], [7, 9]],
+      finishCell: [7.5, 8.52],
+    },
+  ];
 
-    const homeColumn = [3.82, 3.15, 2.48, 1.81].map((r) => [
-      OCT_CENTER + r * cos,
-      OCT_CENTER + r * sin,
-    ]);
+  // ==================== SHARED N-ARM LUDO KING POLYGON GENERATOR (6P & 8P) ====================
+  const GRID_CENTER = 7.5;
 
-    return {
-      idx: k,
-      ...pal,
-      angle: ang,
-      startTrack,
-      defaultTeam: k % 2 === 0 ? 'A' : 'B',
-      yardCenter: [ycX, ycY],
-      nameAnchor: OCT_NAME_ANCHORS[k],
-      yardTokens,
-      homeColumn,
-      finishCell: [OCT_CENTER + 0.88 * cos, OCT_CENTER + 0.88 * sin],
-    };
-  });
+  function toBoardPoint(ang, alongR, orthoOffset) {
+    const ux = Math.cos(ang);
+    const uy = Math.sin(ang);
+    const vx = -uy; // Clockwise tangent when facing outward along u
+    const vy = ux;
+    return [
+      GRID_CENTER + alongR * ux + orthoOffset * vx,
+      GRID_CENTER + alongR * uy + orthoOffset * vy,
+    ];
+  }
 
-  function getBoardMeta(boardTypeOrState) {
-    const bType =
-      typeof boardTypeOrState === 'string'
-        ? boardTypeOrState
-        : boardTypeOrState && boardTypeOrState.boardType === 'octagon8'
-          ? 'octagon8'
-          : 'classic4';
+  function buildRadialLudoBoard(boardType, numArms, tileSize, cols, palette, hubR) {
+    const halfArmW = 1.5 * tileSize;
+    const sectorHalfAng = Math.PI / numArms;
+    const innerApothem = halfArmW / Math.tan(sectorHalfAng);
+    const vertexR = innerApothem / Math.cos(sectorHalfAng);
+    const outerArmR = innerApothem + cols * tileSize;
+    const yardChordR = outerArmR * Math.cos(sectorHalfAng) + halfArmW * Math.sin(sectorHalfAng);
+    const bannerDepth = tileSize * 0.72;
+    const trackPerArm = cols * 2 + 1; // cols out + 1 mid outer tip + cols in
+    const trackLen = numArms * trackPerArm;
 
-    if (bType === 'octagon8') {
-      return {
-        boardType: 'octagon8',
-        maxSeats: 8,
-        trackLen: 40,
-        homeStart: 39,
-        finishProg: 43,
-        seatsCfg: SEAT_CONFIG_8,
-        trackCoords: TRACK_COORDS_8,
-        safeSet: SAFE_8,
-        starSet: STAR_8,
-        startMap: START_8,
-        coordsCentered: true,
-      };
+    const trackCoords = [];
+    const safeSet = new Set();
+    const starSet = new Set();
+    const startMap = {};
+    const armsMeta = [];
+    const seatsCfg = [];
+
+    for (let k = 0; k < numArms; k++) {
+      // Yard k sits at yardAng (Top = -90° for k=0); Arm k sits counter-clockwise of Yard k
+      const yardAng = -Math.PI / 2 + k * ((Math.PI * 2) / numArms);
+      const armAng = yardAng - sectorHalfAng;
+      armsMeta.push({ idx: k, armAng, arrowSeatIdx: k });
+
+      // Build outer perimeter tiles clockwise: out[0..cols-1] -> mid[outer] -> in[cols-1..0]
+      for (let c = 0; c < cols; c++) {
+        const rMid = innerApothem + (c + 0.5) * tileSize;
+        const absIdx = trackCoords.length;
+        trackCoords.push(toBoardPoint(armAng, rMid, -tileSize));
+        if (c === cols - 2) {
+          safeSet.add(absIdx);
+          starSet.add(absIdx);
+        }
+      }
+
+      // Outermost center arrow tile
+      trackCoords.push(toBoardPoint(armAng, innerApothem + (cols - 0.5) * tileSize, 0));
+
+      // Clockwise inner lane walking back toward center hub
+      for (let c = cols - 1; c >= 0; c--) {
+        const rMid = innerApothem + (c + 0.5) * tileSize;
+        const absIdx = trackCoords.length;
+        trackCoords.push(toBoardPoint(armAng, rMid, tileSize));
+        if (c === cols - 2) {
+          safeSet.add(absIdx);
+          startMap[absIdx] = k;
+        }
+      }
+
+      // Yard outer corner points connect CW outer edge of arm k to CCW outer edge of arm k+1
+      const nextArmAng = armAng + sectorHalfAng * 2;
+      const pOuterLeft = toBoardPoint(armAng, outerArmR, halfArmW);
+      const pOuterRight = toBoardPoint(nextArmAng, outerArmR, -halfArmW);
+      const pApex = toBoardPoint(yardAng, vertexR, 0);
+
+      // Compute Ludo King 4-pin triangle cluster inside white inner triangle
+      const chordHalfW = outerArmR * Math.sin(sectorHalfAng) - halfArmW * Math.cos(sectorHalfAng);
+      const insetApexR = vertexR + tileSize * 0.95;
+      const insetBaseR = yardChordR - tileSize * 0.32;
+      const pinTopR = insetApexR + (insetBaseR - insetApexR) * 0.25;
+      const pinMidR = insetApexR + (insetBaseR - insetApexR) * 0.56;
+      const pinBaseR = insetApexR + (insetBaseR - insetApexR) * 0.80;
+      const spreadX = Math.min(tileSize * 0.82, chordHalfW * 0.42);
+      const yardTokens = [
+        toBoardPoint(yardAng, pinTopR, 0),
+        toBoardPoint(yardAng, pinMidR, 0),
+        toBoardPoint(yardAng, pinBaseR, -spreadX),
+        toBoardPoint(yardAng, pinBaseR, spreadX),
+      ];
+
+      // Colored Home-Stretch squares running inward along center lane of Arm k (c = cols-2 down to 0)
+      const homeColumn = [];
+      for (let c = cols - 2; c >= 0; c--) {
+        homeColumn.push(toBoardPoint(armAng, innerApothem + (c + 0.5) * tileSize, 0));
+      }
+
+      const startTrack = k * trackPerArm + cols + 2; // in[cols - 2]
+      const finishR = hubR + (innerApothem - hubR) * 0.56;
+      const finishCell = toBoardPoint(armAng, finishR, 0);
+      const bannerAnchor = toBoardPoint(yardAng, yardChordR + bannerDepth * 0.52, 0);
+
+      seatsCfg.push({
+        idx: k,
+        ...palette[k],
+        angle: yardAng,
+        armAngle: armAng,
+        startTrack,
+        defaultTeam: k % 2 === 0 ? 'A' : 'B',
+        yardCenter: toBoardPoint(yardAng, (vertexR + yardChordR) * 0.54, 0),
+        nameAnchor: bannerAnchor,
+        yardPoly: [pApex, pOuterRight, pOuterLeft],
+        yardTokens,
+        homeColumn,
+        finishCell,
+      });
     }
 
     return {
-      boardType: 'classic4',
-      maxSeats: 4,
-      trackLen: 52,
-      homeStart: 51,
-      finishProg: 56,
-      seatsCfg: SEAT_CONFIG_4,
-      trackCoords: TRACK_COORDS_4,
-      safeSet: SAFE_4,
-      starSet: STAR_4,
-      startMap: START_4,
-      coordsCentered: false,
+      boardType,
+      maxSeats: numArms,
+      trackLen,
+      homeStart: trackLen - 1, // lands on own outermost arrow cell before entering homeColumn
+      finishProg: trackLen - 1 + (cols - 1), // cols-1 home tiles + 1 step into center finish wedge
+      tileSize,
+      cols,
+      halfArmW,
+      innerApothem,
+      vertexR,
+      outerArmR,
+      yardChordR,
+      bannerDepth,
+      hubR,
+      armsMeta,
+      seatsCfg,
+      trackCoords,
+      safeSet,
+      starSet,
+      startMap,
+      coordsCentered: true,
     };
+  }
+
+  const META_CLASSIC4 = {
+    boardType: 'classic4',
+    maxSeats: 4,
+    trackLen: 52,
+    homeStart: 51,
+    finishProg: 56,
+    seatsCfg: SEAT_CONFIG_4,
+    trackCoords: TRACK_COORDS_4,
+    safeSet: SAFE_4,
+    starSet: STAR_4,
+    startMap: START_4,
+    coordsCentered: false,
+  };
+
+  const META_HEX6 = buildRadialLudoBoard('hex6', 6, 0.80, 5, HEX_PALETTE, 1.06);
+  const META_OCTAGON8 = buildRadialLudoBoard('octagon8', 8, 0.70, 5, OCT_PALETTE, 1.16);
+
+  function getBoardMeta(boardTypeOrState) {
+    let bType = 'classic4';
+    if (typeof boardTypeOrState === 'string') {
+      bType = boardTypeOrState;
+    } else if (boardTypeOrState && typeof boardTypeOrState === 'object') {
+      bType = boardTypeOrState.boardType || 'classic4';
+    }
+    if (bType === 'hex6') return META_HEX6;
+    if (bType === 'octagon8') return META_OCTAGON8;
+    return META_CLASSIC4;
+  }
+
+  function getBoardTypeForPlayers(maxPlayers) {
+    const n = Math.max(2, Math.min(8, Number(maxPlayers) || 4));
+    if (n <= 4) return 'classic4';
+    if (n <= 6) return 'hex6';
+    return 'octagon8';
   }
 
   function getAbsTrackIndex(boardTypeOrState, seatIdx, progress) {
@@ -258,7 +309,7 @@
 
   function createMatchState(seatAssignments, options = {}) {
     const maxPlayers = Math.max(2, Math.min(8, Number(options.maxPlayers) || seatAssignments.length || 4));
-    const boardType = maxPlayers > 4 ? 'octagon8' : 'classic4';
+    const boardType = getBoardTypeForPlayers(maxPlayers);
     const meta = getBoardMeta(boardType);
     const teamMode = options.teamMode === 'teams' ? 'teams' : 'ffa';
     const quickStart = Boolean(options.quickStart);
@@ -282,7 +333,7 @@
       };
     });
 
-    const firstTurn = findNextActiveSeat(seats, -1);
+    const firstTurn = findNextActiveSeat(seats, -1, meta.finishProg);
     return {
       boardType,
       maxPlayers,
@@ -301,7 +352,6 @@
   }
 
   function isSeatFinished(stateOrBoard, seat) {
-    // Allow calling isSeatFinished(seat) or isSeatFinished(state, seat)
     let finishProg = 56;
     let s = stateOrBoard;
     if (seat !== undefined) {
@@ -313,7 +363,7 @@
 
   function findNextActiveSeat(seats, currentSeat, finishProgOverride) {
     const n = seats.length;
-    const fProg = finishProgOverride || (n > 4 ? 43 : 56);
+    const fProg = finishProgOverride || (n <= 4 ? 56 : n <= 6 ? 69 : 91);
     for (let offset = 1; offset <= n; offset++) {
       const idx = (currentSeat + offset + n) % n;
       const s = seats[idx];
@@ -621,13 +671,17 @@
   global.LudoCore = {
     SEAT_CONFIG: SEAT_CONFIG_4,
     SEAT_CONFIG_4,
-    SEAT_CONFIG_8,
+    SEAT_CONFIG_6: META_HEX6.seatsCfg,
+    SEAT_CONFIG_8: META_OCTAGON8.seatsCfg,
     TRACK_COORDS: TRACK_COORDS_4,
     TRACK_COORDS_4,
-    TRACK_COORDS_8,
+    TRACK_COORDS_6: META_HEX6.trackCoords,
+    TRACK_COORDS_8: META_OCTAGON8.trackCoords,
     SAFE_4,
-    SAFE_8,
+    SAFE_6: META_HEX6.safeSet,
+    SAFE_8: META_OCTAGON8.safeSet,
     getBoardMeta,
+    getBoardTypeForPlayers,
     getAbsTrackIndex,
     isSafeAbsIndex,
     getTokenGridPos,
