@@ -763,6 +763,7 @@
     }
 
     _setMaxPlayers(nextCount, broadcast = true) {
+      this._closeSeatPicker();
       const clamped = Math.max(2, Math.min(8, Number(nextCount) || 4));
       this.options.maxPlayers = clamped;
       this._userCustomizedSeats = false;
@@ -1060,10 +1061,35 @@
       const seat = this.seatAssignments[seatIdx];
       if (!portal || !seat) return;
 
+      const meta = this._getMeta();
+      const cfg = meta.seatsCfg[seatIdx] || { label: 'Player', color: '#60a5fa' };
       this._openPickerSeatIdx = seatIdx;
       this._pickerOpenedAt = performance.now();
       this._pickerOpenScrollTop = this.dom.lobbyCard ? this.dom.lobbyCard.scrollTop : 0;
       portal.innerHTML = '';
+
+      const head = document.createElement('div');
+      head.className = 'seat-picker-head';
+      const title = document.createElement('span');
+      title.className = 'seat-picker-title';
+      title.innerHTML = `<span class="color-dot" style="background:${cfg.color}"></span><span>${cfg.label} Seat</span>`;
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'seat-picker-close';
+      closeBtn.setAttribute('aria-label', 'Close seat options');
+      closeBtn.title = 'Close (Esc)';
+      closeBtn.textContent = '✕';
+      closeBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this._closeSeatPicker();
+      });
+      head.appendChild(title);
+      head.appendChild(closeBtn);
+      portal.appendChild(head);
+
+      const body = document.createElement('div');
+      body.className = 'seat-picker-body';
+      portal.appendChild(body);
 
       const addOpt = (labelNodeOrText, isActive, onPick) => {
         const item = document.createElement('button');
@@ -1088,7 +1114,7 @@
           this._closeSeatPicker();
           onPick();
         });
-        portal.appendChild(item);
+        body.appendChild(item);
       };
 
       addOpt('🔓 Open for Join', seat.type === 'open', () => this._assignSeatOption(seatIdx, 'open', null));
@@ -1100,7 +1126,7 @@
         const sep = document.createElement('div');
         sep.className = 'seat-picker-sep';
         sep.textContent = 'Room Participants';
-        portal.appendChild(sep);
+        body.appendChild(sep);
 
         for (const p of players) {
           const wrap = document.createElement('span');
