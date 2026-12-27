@@ -1450,8 +1450,12 @@ html, body {
     position: sticky;
     bottom: -10px;
     z-index: 5;
-    background: rgba(9, 15, 30, 0.96);
-    padding: 8px 12px 10px;
+    background: #090f1e;
+    border-top-color: rgba(148, 163, 184, 0.22);
+    padding: 7px 12px 9px;
     margin: 0 -12px -10px;
+  }
+  .lobby-hint {
+    font-size: 10px;
   }
 }
