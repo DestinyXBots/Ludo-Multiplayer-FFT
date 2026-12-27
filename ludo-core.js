@@ -329,6 +329,7 @@
         team: ['A', 'B', 'C', 'D'].includes(raw.team) ? raw.team : cfg.defaultTeam,
         tokens,
         captures: 0,
+        drySixCount: 0,
         finishedRank: null,
       };
     });
@@ -399,13 +400,41 @@
     return moves;
   }
 
+  /**
+   * Fair dice roller with locked-yard anti-drought protection:
+   * Normal uniform 1–6 whenever any token is out or for the first 3 locked rolls;
+   * gently boosts 6 odds if all 4 tokens stay locked in Yard for 3+ turns so no player gets stuck.
+   */
+  function rollDiceForSeat(state, seatIdx) {
+    const r = Math.random();
+    const seat = state && state.seats ? state.seats[seatIdx] : null;
+    const allLocked = Boolean(seat && seat.tokens.every((t) => t.progress === -1));
+    if (allLocked) {
+      const dry = seat.drySixCount || 0;
+      if (dry >= 5) return 6;
+      if (dry === 4) return r >= 0.45 ? 6 : 1 + Math.floor((r / 0.45) * 5);
+      if (dry === 3) return r >= 0.67 ? 6 : 1 + Math.floor((r / 0.67) * 5);
+    }
+    return 1 + Math.floor(r * 6);
+  }
+
   function applyDiceRoll(state, seatIdx, rollValue) {
     if (state.phase !== 'ROLL' || state.turnSeat !== seatIdx) {
       return { ok: false, reason: 'not_roll_phase' };
     }
     const meta = getBoardMeta(state);
+    const seat = state.seats[seatIdx];
     const dice = Math.max(1, Math.min(6, Number(rollValue) || 1));
     state.dice = dice;
+
+    if (seat) {
+      const allLocked = seat.tokens.every((t) => t.progress === -1);
+      if (dice === 6 || !allLocked) {
+        seat.drySixCount = 0;
+      } else {
+        seat.drySixCount = (seat.drySixCount || 0) + 1;
+      }
+    }
 
     if (dice === 6) {
       state.consecutiveSixes += 1;
@@ -473,6 +502,9 @@
                 ot.progress = -1;
                 seat.captures += 1;
                 captured.push({ seatIdx: otherSeat.idx, tokenIdx: ot.idx });
+                if (otherSeat.tokens.every((t) => t.progress === -1)) {
+                  otherSeat.drySixCount = 0;
+                }
               }
             }
           }
@@ -691,6 +723,7 @@
     isSeatFinished,
     findNextActiveSeat,
     getLegalMoves,
+    rollDiceForSeat,
     applyDiceRoll,
     applyMove,
     evaluateWinner,

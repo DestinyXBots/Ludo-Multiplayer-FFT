@@ -186,7 +186,7 @@
       this.roomCode = 'F4T';
       if (this.bridge.localId) this.clientId = this.bridge.localId;
       this.isHost = this.bridge.isOwner;
-      this.ownerId = this.bridge.ownerId || (this.isHost ? this.clientId : 'owner');
+      this.ownerId = this.bridge.ownerId || (this.isHost ? this.clientId : null);
 
       const now = Date.now();
       this.players.clear();
@@ -269,6 +269,10 @@
       }
 
       this.players = nextMap;
+      if (!this.isHost && (!this.ownerId || !nextMap.has(this.ownerId)) && ordered.length > 0) {
+        const explicitOwner = ordered.find((p) => p.role === 'OWNER');
+        this.ownerId = explicitOwner ? explicitOwner.id : ordered[0].id;
+      }
       this._emitPlayers();
       this._emitStatus();
       if (addedNew) {
@@ -277,7 +281,7 @@
     }
 
     _getRecipientIds(targetId = null) {
-      if (targetId) {
+      if (targetId && targetId !== 'owner') {
         return targetId !== this.clientId ? [targetId] : [];
       }
       const list = [];

@@ -106,6 +106,8 @@
       this._lastRollReqAt = 0;
       this._lastMoveReqAt = 0;
       this._lastDicePointerDownAt = 0;
+      this._lastCanvasPointerDownAt = 0;
+      this._moveEpoch = 0;
 
       this._cacheDom();
       this._applyPrefs();
@@ -288,13 +290,15 @@
       Net.on('packet', ({ msg, from }) => this._handleNetPacket(msg, from));
       Net.on('error', (err) => this.showToast(err.message || 'Network error'));
 
-      this.dom.btnMute.addEventListener('click', () => {
+      this.dom.btnMute.addEventListener('click', (e) => {
+        if (e && e.detail > 0 && e.currentTarget) e.currentTarget.blur();
         Audio.unlock();
         Audio.toggleMute();
         this._syncAudioUi();
       });
 
-      const toggleMusic = () => {
+      const toggleMusic = (e) => {
+        if (e && e.detail > 0 && e.currentTarget) e.currentTarget.blur();
         Audio.unlock();
         this.prefs.musicEnabled = !this.prefs.musicEnabled;
         Audio.setMusicEnabled(this.prefs.musicEnabled);
@@ -512,7 +516,19 @@
       };
       this.dom.btnRollDice.addEventListener('pointerdown', onDiceTrigger);
       this.dom.btnRollDice.addEventListener('click', onDiceTrigger);
-      this.dom.canvas.addEventListener('pointerdown', (e) => this._onCanvasClick(e));
+      const onCanvasTrigger = (e) => {
+        if (e && e.type === 'pointerdown') {
+          if (e.isPrimary === false) return;
+          if (e.pointerType === 'mouse' && e.button !== 0) return;
+          this._lastCanvasPointerDownAt = performance.now();
+        } else if (e && e.type === 'click') {
+          if (e.button !== 0) return;
+          if (performance.now() - this._lastCanvasPointerDownAt < 700) return;
+        }
+        this._onCanvasClick(e);
+      };
+      this.dom.canvas.addEventListener('pointerdown', onCanvasTrigger);
+      this.dom.canvas.addEventListener('click', onCanvasTrigger);
       this.dom.canvas.addEventListener('pointermove', (e) => this._onCanvasMove(e));
       this.dom.canvas.addEventListener('pointerleave', () => {
         this._hoverTokenIdx = null;
@@ -543,7 +559,7 @@
         if (this.phase !== 'playing' || !this.state || this.state.phase === 'GAMEOVER') return;
 
         const targetBtn = e.target && e.target.closest ? e.target.closest('button') : null;
-        if (targetBtn && targetBtn !== this.dom.btnRollDice) return;
+        if (targetBtn && targetBtn !== this.dom.btnRollDice && targetBtn.offsetParent !== null) return;
 
         if (e.code === 'Space' || e.code === 'Enter') {
           e.preventDefault();
@@ -1242,21 +1258,21 @@
         this._syncOptionsUi();
       }
 
-      const targetLen = Core.getBoardMeta(Core.getBoardTypeForPlayers(this.options.maxPlayers)).maxSeats;
-      if (this.seatAssignments.length !== targetLen) {
-        this._autoAssignSeats(players);
-        return;
-      }
-
-      for (const s of this.seatAssignments) {
-        if (s.type === 'human' && (!s.playerId || !knownIds.has(s.playerId))) {
-          s.type = 'open';
-          s.playerId = null;
+      if (this.phase === 'lobby') {
+        const targetLen = Core.getBoardMeta(Core.getBoardTypeForPlayers(this.options.maxPlayers)).maxSeats;
+        if (this.seatAssignments.length !== targetLen) {
+          this._autoAssignSeats(players);
+          return;
         }
-      }
-
-      if (this.phase === 'lobby' && !this._userCustomizedSeats) {
-        this._autoAssignSeats(players);
+        for (const s of this.seatAssignments) {
+          if (s.type === 'human' && (!s.playerId || !knownIds.has(s.playerId))) {
+            s.type = 'open';
+            s.playerId = null;
+          }
+        }
+        if (!this._userCustomizedSeats) {
+          this._autoAssignSeats(players);
+        }
       }
     }
 
@@ -1765,6 +1781,8 @@
       this._lastRollReqAt = 0;
       this._lastMoveReqAt = 0;
       this._lastDicePointerDownAt = 0;
+      this._lastCanvasPointerDownAt = 0;
+      this._moveEpoch = 0;
       this.dom.btnRollDice.classList.remove('rolling');
       this.tokenAnims.clear();
       Audio.stopMusic();
@@ -1791,6 +1809,8 @@
       this._lastRollReqAt = 0;
       this._lastMoveReqAt = 0;
       this._lastDicePointerDownAt = 0;
+      this._lastCanvasPointerDownAt = 0;
+      this._moveEpoch = 0;
       this._lastTickSec = -1;
       this._lastTurnCueKey = '';
       this.dom.btnRollDice.classList.remove('rolling');
@@ -1799,6 +1819,9 @@
 
       this.dom.lobbyOverlay.classList.add('hidden');
       this.dom.resultsOverlay.classList.add('hidden');
+      if (document.activeElement && typeof document.activeElement.blur === 'function') {
+        document.activeElement.blur();
+      }
       this._syncOptionsUi();
       this._syncHostPermissionsUi();
       this._syncMatchPlayerCardsStructure();
@@ -1931,7 +1954,7 @@
     }
 
     requestRoll() {
-      if (!this._isMyTurn() || this.state.phase !== 'ROLL' || this.isRolling) return;
+      if (!this._isMyTurn() || this.state.phase !== 'ROLL' || this.isRolling || this.tokenAnims.size > 0) return;
       const now = performance.now();
       if (!Net.isHost && Net.transport !== 'solo' && this._lastRollReqAt && now - this._lastRollReqAt < 650) return;
       this._lastRollReqAt = now;
@@ -1958,7 +1981,8 @@
 
     _executeHostRoll(seatIdx) {
       if (!this.state || this.state.phase !== 'ROLL' || this.state.turnSeat !== seatIdx) return;
-      const dice = 1 + Math.floor(Math.random() * 6);
+      this._moveEpoch++;
+      const dice = Core.rollDiceForSeat(this.state, seatIdx);
       const res = Core.applyDiceRoll(this.state, seatIdx, dice);
       if (!res.ok) return;
 
@@ -1988,6 +2012,16 @@
     _executeHostMove(seatIdx, tokenIdx) {
       if (!this.state || this.state.phase !== 'MOVE' || this.state.turnSeat !== seatIdx) return;
       this._clearBotTimer();
+      if (this._diceTimer) {
+        global.clearInterval(this._diceTimer);
+        this._diceTimer = null;
+      }
+      this.isRolling = false;
+      this.dom.btnRollDice.classList.remove('rolling');
+      if (this.state.dice) {
+        this.diceAnimVal = this.state.dice;
+        this.dom.diceFace.setAttribute('data-val', String(this.state.dice));
+      }
       const res = Core.applyMove(this.state, seatIdx, tokenIdx);
       if (!res.ok) return;
 
@@ -2022,7 +2056,6 @@
         this.diceAnimVal = this.state.dice;
         this.dom.diceFace.setAttribute('data-val', String(this.state.dice));
       }
-      this._onMatchStateRefreshed();
       this._playMoveAnimationAndAdvance(msg);
     }
 
@@ -2046,7 +2079,7 @@
         this.diceAnimVal = 1 + Math.floor(Math.random() * 6);
         this.dom.diceFace.setAttribute('data-val', String(this.diceAnimVal));
         ticks++;
-        if (ticks >= 5) {
+        if (ticks >= 4) {
           global.clearInterval(this._diceTimer);
           this._diceTimer = null;
           this.isRolling = false;
@@ -2058,19 +2091,21 @@
           this._onMatchStateRefreshed();
           if (onDone) onDone();
         }
-      }, 65);
+      }, 55);
     }
 
     _playMoveAnimationAndAdvance(info) {
       const steps = info.fromProg < 0 ? 1 : Math.max(1, info.toProg - info.fromProg);
       const durationMs = info.fromProg < 0 ? 280 : Math.min(720, steps * 95);
       const animKey = `${info.seatIdx}_${info.tokenIdx}`;
+      const epoch = ++this._moveEpoch;
       this.tokenAnims.set(animKey, {
         fromProg: info.fromProg,
         toProg: info.toProg,
         startTs: performance.now(),
         durationMs,
       });
+      this._onMatchStateRefreshed();
 
       if (info.fromProg < 0) {
         Audio.play('unlock');
@@ -2096,6 +2131,12 @@
           Audio.play('safe');
         } else if (info.bonusRoll) {
           Audio.play('bonus');
+        }
+
+        if (epoch !== this._moveEpoch || this.isRolling) {
+          this._syncMatchPlayerCardsStructure();
+          this._rebuildOverlayNodes();
+          return;
         }
 
         this._lastRollReqAt = 0;
@@ -2234,12 +2275,18 @@
       const myTurn = this._isMyTurn();
       document.documentElement.style.setProperty('--turn-color', cfg.color);
 
-      const canRoll = myTurn && this.state.phase === 'ROLL' && !this.isRolling;
+      const canRoll = myTurn && this.state.phase === 'ROLL' && !this.isRolling && this.tokenAnims.size === 0;
       this.dom.btnRollDice.disabled = !canRoll;
       this.dom.btnRollDice.classList.toggle('can-roll', canRoll);
       this.dom.btnRollDice.style.borderColor = canRoll ? '#fef08a' : cfg.light;
       this.dom.rollPromptTag.classList.toggle('hidden', !canRoll);
       this.dom.diceFace.setAttribute('data-val', String(this.state.dice || this.diceAnimVal || 6));
+
+      const hasYardUnlock =
+        myTurn &&
+        this.state.phase === 'MOVE' &&
+        !this.isRolling &&
+        Core.getLegalMoves(this.state, this.state.turnSeat, this.state.dice).some((m) => m.from === -1);
 
       this.dom.diceHint.textContent =
         this.state.phase === 'GAMEOVER'
@@ -2247,7 +2294,9 @@
           : myTurn
             ? this.state.phase === 'ROLL'
               ? 'YOUR TURN — Tap Center Dice (or Space)!'
-              : 'YOUR TURN — Tap glowing token (or Space / 1–4)!'
+              : hasYardUnlock
+                ? 'ROLLED 6 — Tap a glowing token in Yard to unlock (or Space / 1–4)!'
+                : 'YOUR TURN — Tap glowing token (or Space / 1–4)!'
             : `${cfg.label}'s Turn`;
       this.dom.lastActionText.textContent = this.state.lastActionText || '';
 
@@ -2429,6 +2478,22 @@
           bestToken = m.tokenIdx;
         }
       }
+      if (bestToken === null) {
+        const yardRadius = meta.boardType === 'classic4' ? 1.95 : 1.55;
+        let bestYardDist = yardRadius;
+        for (const m of legal) {
+          if (m.from !== -1) continue;
+          const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
+          const d = Math.min(
+            Math.hypot(pos.gx - gx, pos.gy - gy),
+            Math.hypot(pos.gx - gx, pos.gy - headOffset - gy)
+          );
+          if (d < bestYardDist) {
+            bestYardDist = d;
+            bestToken = m.tokenIdx;
+          }
+        }
+      }
       return bestToken;
     }
 
@@ -2439,9 +2504,9 @@
 
     _onCanvasClick(ev) {
       if (!ev || ev.isPrimary === false) return;
-      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      if ((ev.pointerType === 'mouse' || ev.type === 'click') && ev.button !== 0) return;
 
-      if (this._isMyTurn() && this.state && this.state.phase === 'ROLL' && !this.isRolling) {
+      if (this._isMyTurn() && this.state && this.state.phase === 'ROLL' && !this.isRolling && this.tokenAnims.size === 0) {
         const rect = this.dom.canvas.getBoundingClientRect();
         if (rect.width && rect.height) {
           const gx = ((ev.clientX - rect.left) / rect.width) * BOARD_CELLS;
