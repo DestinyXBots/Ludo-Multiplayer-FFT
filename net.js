@@ -1,7 +1,7 @@
 /**
  * net.js — Unified Multiplayer Transport for Ludo Arena
  * Supports Free4Talk postMessage (TCP/UDP), standalone WebSocket rooms (?room=CODE),
- * and Solo+Bots mode — plus real-time offline detection and Host Kick authority.
+ * and Solo+Bots mode — plus real-time passive online/offline status detection.
  */
 (function (global) {
   'use strict';
@@ -18,12 +18,9 @@
       this.clientId = 'local_' + Math.random().toString(36).slice(2, 8);
       this.ownerId = this.clientId;
       this.isHost = true;
-      this.wasKicked = false;
-      this.kickReason = '';
 
-      // clientId -> { clientId, role, online, lastSeenAt, missedTurns, kicked, inRoomList }
+      // clientId -> { clientId, role, online, lastSeenAt, missedTurns, inRoomList }
       this.players = new Map();
-      this.kickedIds = new Set();
       this.listeners = new Map();
 
       this._pingTimer = null;
@@ -115,7 +112,6 @@
                   inRoomList: true,
                   lastSeenAt: Date.now(),
                   missedTurns: oldEntry ? oldEntry.missedTurns : 0,
-                  kicked: false,
                 });
               }
               this._sendPmPacket({ kind: 'HELLO' }, null, 'TCP');
@@ -139,16 +135,12 @@
       });
 
       this.bridge.onRelayMessage((packet, sender) => {
-        if (this.wasKicked) return;
         if (this.transport !== 'postmessage' && this.transport !== 'ws') {
           this._activatePostMessageTransport();
         }
         if (this.transport !== 'postmessage' || !packet || typeof packet !== 'object') return;
         const from = sender || packet.from;
         if (!from || from === this.clientId) return;
-
-        // Ignore packets from players kicked by the Host (except clean REJOIN request if unblocked)
-        if (this.kickedIds.has(from)) return;
 
         // Refresh heartbeat timestamp whenever any message arrives from this peer
         const existing = this.players.get(from);
@@ -174,21 +166,11 @@
               inRoomList: true,
               lastSeenAt: now,
               missedTurns: 0,
-              kicked: false,
             });
             this._emitPlayers();
           }
           if (packet.kind === 'HELLO') {
             this._emit('peerHello', { clientId: from });
-          }
-          return;
-        }
-
-        if (packet.kind === 'KICK' && packet.targetId === this.clientId) {
-          if (from === this.ownerId || !this.isHost) {
-            this.wasKicked = true;
-            this.kickReason = packet.reason || 'Removed by Host (Offline / AFK)';
-            this._emit('kicked', { reason: this.kickReason });
           }
           return;
         }
@@ -215,7 +197,6 @@
         inRoomList: true,
         lastSeenAt: now,
         missedTurns: 0,
-        kicked: false,
       });
 
       if (Array.isArray(this.bridge.peers) && this.bridge.peers.length > 0) {
@@ -225,7 +206,7 @@
       this._sendPmPacket({ kind: 'HELLO' }, null, 'TCP');
       if (this._pingTimer) global.clearInterval(this._pingTimer);
       this._pingTimer = global.setInterval(() => {
-        if (this.transport === 'postmessage' && !this.wasKicked) {
+        if (this.transport === 'postmessage') {
           this._sendPmPacket({ kind: 'PING' }, null, 'UDP');
         }
       }, 2200);
@@ -263,7 +244,6 @@
 
       let addedNew = false;
       for (const p of ordered) {
-        if (this.kickedIds.has(p.id) && p.id !== this.clientId) continue;
         const prev = prevMap.get(p.id);
         if ((!prev || prev.inRoomList === false) && p.id !== this.clientId) addedNew = true;
         const wasAfk = prev ? (prev.missedTurns || 0) >= 2 : false;
@@ -274,13 +254,12 @@
           inRoomList: true,
           lastSeenAt: prev ? prev.lastSeenAt : now,
           missedTurns: prev ? prev.missedTurns : 0,
-          kicked: false,
         });
       }
 
-      // Preserve departed players briefly marked OFFLINE if still assigned in Lobby/Match until Host kicks or removes them
+      // Preserve departed players briefly marked OFFLINE if still assigned in Lobby/Match
       for (const [oldId, oldP] of prevMap.entries()) {
-        if (!nextMap.has(oldId) && !this.kickedIds.has(oldId) && oldId !== this.clientId && !oldId.startsWith('local_')) {
+        if (!nextMap.has(oldId) && oldId !== this.clientId && !oldId.startsWith('local_')) {
           nextMap.set(oldId, {
             ...oldP,
             online: false,
@@ -303,7 +282,7 @@
       }
       const list = [];
       for (const id of this.players.keys()) {
-        if (id && id !== this.clientId && !this.kickedIds.has(id)) {
+        if (id && id !== this.clientId) {
           list.push(id);
         }
       }
@@ -332,7 +311,6 @@
         inRoomList: true,
         lastSeenAt: Date.now(),
         missedTurns: 0,
-        kicked: false,
       });
       this._emitStatus();
       this._emitPlayers();
@@ -351,8 +329,6 @@
         return Promise.reject(new Error('Online rooms require Free4Talk or server.py backend'));
       }
       this.disconnectWs();
-      this.kickedIds.clear();
-      this.wasKicked = false;
       const cleanRoom = String(roomCode || '').trim().toUpperCase().slice(0, 12);
 
       return new Promise((resolve, reject) => {
@@ -446,7 +422,6 @@
           }
 
           if (mtype === 'RELAY' && data.payload) {
-            if (this.wasKicked || this.kickedIds.has(data.from)) return;
             const p = this.players.get(data.from);
             if (p) {
               const isHeartbeat = data.payload.kind === 'PING';
@@ -461,13 +436,6 @@
               this._emit('peerHello', { clientId: data.from });
               return;
             }
-            if (data.payload.kind === 'KICK' && data.payload.targetId === this.clientId) {
-              this.wasKicked = true;
-              this.kickReason = data.payload.reason || 'Removed by Host';
-              this.disconnectWs();
-              this._emit('kicked', { reason: this.kickReason });
-              return;
-            }
             this._emit('packet', { msg: data.payload, from: data.from });
           }
         });
@@ -477,7 +445,7 @@
           if (!settled) {
             settled = true;
             reject(new Error('Could not connect to server'));
-          } else if (this.transport === 'ws' && !this._wsReconnectClose && !this.wasKicked) {
+          } else if (this.transport === 'ws' && !this._wsReconnectClose) {
             this.connected = false;
             this._emit('error', { message: 'Disconnected from room' });
             this.initSolo();
@@ -491,7 +459,6 @@
       const prevMap = new Map(this.players);
       const next = new Map();
       for (const p of list) {
-        if (this.kickedIds.has(p.clientId) && p.clientId !== this.clientId) continue;
         const prev = prevMap.get(p.clientId);
         const wasAfk = prev ? (prev.missedTurns || 0) >= 2 : false;
         next.set(p.clientId, {
@@ -501,7 +468,6 @@
           inRoomList: true,
           lastSeenAt: prev ? prev.lastSeenAt : now,
           missedTurns: prev ? prev.missedTurns : 0,
-          kicked: false,
         });
       }
       this.players = next;
@@ -521,13 +487,11 @@
 
     leaveRoom() {
       this.disconnectWs();
-      this.kickedIds.clear();
-      this.wasKicked = false;
       this.initSolo();
     }
 
     sendPacket(packet, targetId = null, protocol = 'TCP') {
-      if (this.transport === 'solo' || this.wasKicked) return false;
+      if (this.transport === 'solo') return false;
       if (this.transport === 'postmessage') {
         return this._sendPmPacket(packet, targetId, protocol);
       }
@@ -551,24 +515,6 @@
       p.missedTurns = (p.missedTurns || 0) + 1;
       if (p.missedTurns >= 2) p.online = false;
       this._emitPlayers();
-    }
-
-    /**
-     * Host-only: Kick an offline/AFK participant from the room & active match.
-     */
-    kickParticipant(targetId, reason = 'Removed by Host') {
-      if (!this.isHost || !targetId || targetId === this.clientId) return false;
-      this.sendPacket({ kind: 'KICK', targetId, reason }, targetId, 'TCP');
-      this.kickedIds.add(targetId);
-      this.players.delete(targetId);
-      this._emitPlayers();
-      return true;
-    }
-
-    restoreParticipant(targetId) {
-      if (!this.isHost || !targetId) return false;
-      this.kickedIds.delete(targetId);
-      return true;
     }
 
     getPlayersArray() {

@@ -148,9 +148,6 @@
           this._tone(493.88, 0.07, 'sine', 0.10, 0);
           this._tone(659.25, 0.09, 'sine', 0.10, 0.06);
           break;
-        case 'kick':
-          this._tone(240, 0.14, 'sawtooth', 0.12, 0, 130);
-          break;
         case 'win':
           [523.25, 659.25, 783.99, 1046.5, 987.77, 1046.5].forEach((f, idx) => {
             this._tone(f, idx === 5 ? 0.35 : 0.13, 'triangle', 0.18, idx * 0.11);

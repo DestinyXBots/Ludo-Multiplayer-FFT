@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <title>Ludo Arena — Free4Talk Multiplayer</title>
   <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
   <div id="app">
@@ -59,7 +59,7 @@
           </div>
         </div>
 
-        <!-- Match Seats / Teams / Host Kick Offline Controls -->
+        <!-- Match Seats & Teams Status -->
         <div class="panel-card roster-card">
           <div class="roster-head">
             <span class="panel-kicker">SEATS &amp; TEAMS</span>
@@ -70,7 +70,7 @@
       </aside>
     </main>
 
-    <!-- Lobby Overlay (Custom Teams, Seat Assignment, Host Kick Offline, Mode Setup) -->
+    <!-- Lobby Overlay (Custom Teams, Open/Join Seat Positions, Free4Talk Profiles) -->
     <div id="lobby-overlay" class="overlay" role="dialog" aria-modal="true" aria-label="Ludo Lobby">
       <div class="lobby-card">
         <div class="lobby-header">
@@ -78,7 +78,7 @@
             <img src="icon.png" alt="Ludo Arena Icon" class="lobby-logo" width="44" height="44" />
             <div>
               <h1 class="lobby-title">LUDO ARENA</h1>
-              <p class="lobby-sub">Custom Teams &bull; Live Free4Talk Profiles &bull; Offline Host Kick</p>
+              <p class="lobby-sub">Custom Teams &bull; Open Player Positions &bull; Live Free4Talk Profiles</p>
             </div>
           </div>
           <div class="lobby-header-actions">
@@ -138,22 +138,29 @@
           </div>
         </div>
 
-        <!-- Connected Room Participants (with Online / Offline Status & Kick) -->
+        <!-- Connected Room Participants & Quick Seat Controls -->
         <div class="peers-strip">
-          <span class="opt-label">ROOM PLAYERS</span>
-          <div id="lobby-peers" class="lobby-peers"></div>
+          <div class="peers-strip-left">
+            <span class="opt-label">ROOM PLAYERS</span>
+            <div id="lobby-peers" class="lobby-peers"></div>
+          </div>
+          <div id="host-seat-actions" class="peers-actions">
+            <button id="btn-open-slots" type="button" class="mini-btn" title="Open empty/bot slots for guests to join">🔓 Open Slots</button>
+            <button id="btn-fill-bots" type="button" class="mini-btn" title="Fill open slots with AI Bots">🤖 Fill Open w/ Bots</button>
+          </div>
         </div>
 
-        <!-- 2–8 Custom Color Seats (Assign Participant or Bot + Custom Teams A/B/C/D) -->
+        <!-- 2–8 Custom Color Seats (Open/Closed/Bot or Free4Talk Profile Selection + Custom Teams) -->
         <div id="seat-grid" class="seat-grid"></div>
 
         <div class="lobby-footer">
           <div id="lobby-hint" class="lobby-hint">
-            Host assigns 2–8 players, bots, and custom teams (Team A/B/C/D) — and can kick offline players anytime.
+            Host can assign players or mark seats Open for Guests to join &bull; Custom Teams (A/B/C/D).
           </div>
           <button id="btn-start-match" type="button" class="play-btn">▶ START MATCH</button>
         </div>
       </div>
+      <div id="seat-picker-portal" class="seat-picker-portal hidden" role="listbox" aria-label="Select Seat Occupant"></div>
     </div>
 
     <!-- Results Modal -->
@@ -169,24 +176,13 @@
       </div>
     </div>
 
-    <!-- Kicked Modal -->
-    <div id="kicked-overlay" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Removed From Match">
-      <div class="modal-card small-modal">
-        <h2 class="modal-title">Removed by Host</h2>
-        <p id="kicked-reason" class="modal-sub">You were kicked from the match for being offline or AFK.</p>
-        <div class="modal-actions">
-          <button id="btn-kicked-solo" type="button" class="play-btn small">Play Solo vs Bots</button>
-        </div>
-      </div>
-    </div>
-
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>
 
-  <script src="audio.js?v=3"></script>
-  <script src="bridge.js?v=3"></script>
-  <script src="ludo-core.js?v=3"></script>
-  <script src="net.js?v=3"></script>
-  <script src="game.js?v=3"></script>
+  <script src="audio.js?v=4"></script>
+  <script src="bridge.js?v=4"></script>
+  <script src="ludo-core.js?v=4"></script>
+  <script src="net.js?v=4"></script>
+  <script src="game.js?v=4"></script>
 </body>
 </html>

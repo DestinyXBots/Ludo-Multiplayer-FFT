@@ -1,6 +1,6 @@
 /**
  * game.js — Ludo Arena Canvas Engine, Free4Talk Profile-Iframe Overlay,
- * Custom Team Builder, Dice/Token Animations, and Host Offline Kick.
+ * Custom Team Builder, Open/Join Seat Picker, and Dice/Token Animations.
  */
 (function (global) {
   'use strict';
@@ -59,6 +59,7 @@
       this._lastTurnSig = '';
       this._yardBadgeEls = new Map(); // seatIdx -> HTMLElement
       this._followerEls = new Map(); // seatIdx -> HTMLElement
+      this._openPickerSeatIdx = null;
 
       this._botTimer = null;
       this._diceTimer = null;
@@ -134,8 +135,13 @@
         optTeamMode: document.getElementById('opt-team-mode'),
         optQuickStart: document.getElementById('opt-quick-start'),
         optTurnTimer: document.getElementById('opt-turn-timer'),
+        lobbyCard: document.querySelector('.lobby-card'),
         lobbyPeers: document.getElementById('lobby-peers'),
+        hostSeatActions: document.getElementById('host-seat-actions'),
+        btnOpenSlots: document.getElementById('btn-open-slots'),
+        btnFillBots: document.getElementById('btn-fill-bots'),
         seatGrid: document.getElementById('seat-grid'),
+        seatPickerPortal: document.getElementById('seat-picker-portal'),
         btnStartMatch: document.getElementById('btn-start-match'),
 
         resultsOverlay: document.getElementById('results-overlay'),
@@ -144,10 +150,6 @@
         resultsStandings: document.getElementById('results-standings'),
         btnPlayAgain: document.getElementById('btn-play-again'),
         btnResultsLobby: document.getElementById('btn-results-lobby'),
-
-        kickedOverlay: document.getElementById('kicked-overlay'),
-        kickedReason: document.getElementById('kicked-reason'),
-        btnKickedSolo: document.getElementById('btn-kicked-solo'),
         toast: document.getElementById('toast'),
       };
     }
@@ -166,10 +168,29 @@
     }
 
     _bindEvents() {
-      global.addEventListener('resize', () => this._resizeBoard());
+      global.addEventListener('resize', () => {
+        this._resizeBoard();
+        this._closeSeatPicker();
+      });
 
       document.addEventListener('pointerdown', () => Audio.unlock(), { once: true, passive: true });
       document.addEventListener('keydown', () => Audio.unlock(), { once: true, passive: true });
+      document.addEventListener('pointerdown', (e) => {
+        if (this._openPickerSeatIdx !== null) {
+          if (!e.target.closest('#seat-picker-portal') && !e.target.closest('.seat-picker-btn')) {
+            this._closeSeatPicker();
+          }
+        }
+      });
+      if (this.dom.lobbyCard) {
+        this.dom.lobbyCard.addEventListener('scroll', () => {
+          if (this._openPickerSeatIdx === null) return;
+          const delta = Math.abs(this.dom.lobbyCard.scrollTop - (this._pickerOpenScrollTop || 0));
+          if (delta > 10 && performance.now() - (this._pickerOpenedAt || 0) > 180) {
+            this._closeSeatPicker();
+          }
+        }, { passive: true });
+      }
 
       document.addEventListener('visibilitychange', () => {
         Audio.setAutoMuted(document.hidden || Bridge.isMinimized);
@@ -200,15 +221,6 @@
         }
       });
       Net.on('packet', ({ msg, from }) => this._handleNetPacket(msg, from));
-      Net.on('kicked', ({ reason }) => {
-        this._clearAllTimers();
-        Audio.stopMusic();
-        this.isRolling = false;
-        this.dom.btnRollDice.classList.remove('rolling');
-        this.dom.kickedReason.textContent = reason || 'You were removed from the match by the Host.';
-        this.dom.kickedOverlay.classList.remove('hidden');
-        Audio.play('kick');
-      });
       Net.on('error', (err) => this.showToast(err.message || 'Network error'));
 
       // Top bar & lobby controls
@@ -373,12 +385,38 @@
         this._enterLobby();
       });
 
-      this.dom.btnKickedSolo.addEventListener('click', () => {
-        this.dom.kickedOverlay.classList.add('hidden');
-        Net.leaveRoom();
-        this._userCustomizedSeats = false;
-        this._autoAssignSeats(Net.getPlayersArray());
-        this._enterLobby();
+      this.dom.btnOpenSlots.addEventListener('click', () => {
+        if (!Net.isHost) return;
+        this._userCustomizedSeats = true;
+        const limit = this.options.maxPlayers;
+        const meta = this._getMeta();
+        const seatOrder = limit > 4 ? [0, 4, 2, 6, 1, 5, 3, 7] : [0, 2, 1, 3];
+        const allowed = new Set(seatOrder.slice(0, limit));
+        for (const s of this.seatAssignments) {
+          if (s.type !== 'human' && (allowed.has(s.idx) || s.type === 'bot')) {
+            s.type = 'open';
+            s.playerId = null;
+          }
+        }
+        this._renderLobbySeats(true);
+        this._broadcastLobbyConfig();
+        this.showToast('Unassigned slots opened for Guests to join');
+      });
+
+      this.dom.btnFillBots.addEventListener('click', () => {
+        if (!Net.isHost) return;
+        this._userCustomizedSeats = true;
+        let changed = false;
+        for (const s of this.seatAssignments) {
+          if (s.type === 'open') {
+            s.type = 'bot';
+            s.playerId = null;
+            changed = true;
+          }
+        }
+        this._renderLobbySeats(true);
+        this._broadcastLobbyConfig();
+        this.showToast(changed ? 'Open slots filled with AI Bots' : 'No open slots to fill');
       });
 
       // Dice roll & Canvas token click/hover
@@ -391,13 +429,16 @@
       });
 
       global.addEventListener('keydown', (e) => {
+        if (e.code === 'Escape' && this._openPickerSeatIdx !== null) {
+          this._closeSeatPicker();
+          return;
+        }
         if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
         if (
           e.code === 'Space' &&
           this.phase === 'playing' &&
           this.state &&
-          this.state.phase !== 'GAMEOVER' &&
-          this.dom.kickedOverlay.classList.contains('hidden')
+          this.state.phase !== 'GAMEOVER'
         ) {
           e.preventDefault();
           this.requestRoll();
@@ -428,7 +469,7 @@
     }
 
     // ==================== PROFILE OVERLAY & IFRAME HELPERS ====================
-    _buildProfileNode(playerId, fallbackText, mini = false) {
+    _buildProfileNode(playerId, fallbackText, mini = false, nameWidth = null) {
       const wrap = document.createElement('span');
       wrap.className = 'profile-inline';
       if (playerId && Bridge.isOfficialFree4Talk && Net.transport === 'postmessage') {
@@ -441,7 +482,7 @@
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
-          width: mini ? '48px' : '72px',
+          width: nameWidth || (mini ? '48px' : '72px'),
           height: mini ? '13px' : '15px',
         });
         nm.className = mini ? 'f4t-name-mini' : 'f4t-name-frame';
@@ -471,7 +512,8 @@
     _getSeatDisplayLabel(seat) {
       const seatsCfg = this._getMeta().seatsCfg;
       const cfg = seatsCfg[seat ? seat.idx : 0] || seatsCfg[0];
-      if (!seat || seat.type === 'empty') return 'Empty';
+      if (!seat || seat.type === 'empty') return 'Closed';
+      if (seat.type === 'open') return 'Open to Join';
       if (seat.type === 'bot') return `${cfg.label} Bot`;
       if (seat.playerId === Net.clientId) return `You (${cfg.label})`;
       const idx = Math.max(0, Net.getPlayersArray().findIndex((p) => p.clientId === seat.playerId));
@@ -561,18 +603,6 @@
           off.className = 'offline-tag';
           off.textContent = 'OFFLINE';
           badge.appendChild(off);
-
-          if (Net.isHost && seat.playerId !== Net.clientId) {
-            const kickBtn = document.createElement('button');
-            kickBtn.type = 'button';
-            kickBtn.className = 'yard-kick-btn';
-            kickBtn.textContent = 'Kick→Bot';
-            kickBtn.addEventListener('click', (ev) => {
-              ev.stopPropagation();
-              this.hostKickSeat(seat.idx, 'bot');
-            });
-            badge.appendChild(kickBtn);
-          }
         }
 
         this.dom.overlayLayer.appendChild(badge);
@@ -687,8 +717,12 @@
 
     _syncHostPermissionsUi() {
       const host = Net.isHost;
-      for (const el of this.dom.lobbyOverlay.querySelectorAll('.choice-pill, .seat-select, .team-toggle-btn, #btn-players-minus, #btn-players-plus')) {
+      if (!host) this._closeSeatPicker();
+      for (const el of this.dom.lobbyOverlay.querySelectorAll('.choice-pill, .seat-picker-btn, .team-toggle-btn, #btn-players-minus, #btn-players-plus, #btn-open-slots, #btn-fill-bots')) {
         el.disabled = !host;
+      }
+      if (this.dom.hostSeatActions) {
+        this.dom.hostSeatActions.classList.toggle('hidden', !host);
       }
       if (host) {
         this.dom.btnPlayersMinus.disabled = this.options.maxPlayers <= 2;
@@ -748,7 +782,7 @@
     }
 
     _autoAssignSeats(players) {
-      const onlineHumans = players.filter((p) => p.online && !p.kicked);
+      const onlineHumans = players.filter((p) => p.online);
       if (onlineHumans.length > this.options.maxPlayers) {
         this.options.maxPlayers = Math.min(8, onlineHumans.length);
       }
@@ -773,10 +807,11 @@
         this.seatAssignments[sIdx].playerId = p.clientId;
       });
 
-      // Fill remaining requested player slots (up to maxP) with AI Bots
+      // Solo defaults remaining active slots to AI Bots; multiplayer opens them for Guests to join
+      const isMulti = Net.transport !== 'solo' && players.length > 1;
       for (const sIdx of activeIndices) {
         if (this.seatAssignments[sIdx].type === 'empty') {
-          this.seatAssignments[sIdx].type = 'bot';
+          this.seatAssignments[sIdx].type = isMulti ? 'open' : 'bot';
         }
       }
 
@@ -789,7 +824,7 @@
 
     _reconcileSeatsWithPlayers(players) {
       const knownIds = new Set(players.map((p) => p.clientId));
-      const onlineCount = players.filter((p) => p.online && !p.kicked).length;
+      const onlineCount = players.filter((p) => p.online).length;
       if (onlineCount > this.options.maxPlayers && this.options.maxPlayers < 8) {
         this.options.maxPlayers = Math.min(8, onlineCount);
         this._syncOptionsUi();
@@ -802,31 +837,16 @@
         return;
       }
 
-      // Clear seats whose player was kicked/permanently gone
+      // Reopen seats whose assigned participant left the room
       for (const s of this.seatAssignments) {
         if (s.type === 'human' && (!s.playerId || !knownIds.has(s.playerId))) {
-          s.type = 'empty';
+          s.type = 'open';
           s.playerId = null;
         }
       }
 
       if (!this._userCustomizedSeats) {
         this._autoAssignSeats(players);
-        return;
-      }
-
-      // Auto-seat newly arrived human participants if a vacant/bot slot exists
-      const seatedIds = new Set(this.seatAssignments.filter((s) => s.type === 'human').map((s) => s.playerId));
-      for (const p of players) {
-        if (!p.online || seatedIds.has(p.clientId)) continue;
-        const target =
-          this.seatAssignments.find((s) => s.type === 'bot') ||
-          this.seatAssignments.find((s) => s.type === 'empty');
-        if (target) {
-          target.type = 'human';
-          target.playerId = p.clientId;
-          seatedIds.add(p.clientId);
-        }
       }
     }
 
@@ -864,16 +884,6 @@
           chip.appendChild(off);
         }
 
-        if (Net.isHost && p.clientId !== Net.clientId) {
-          const kick = document.createElement('button');
-          kick.type = 'button';
-          kick.className = 'mini-btn danger';
-          kick.textContent = 'Kick';
-          kick.title = 'Kick player from room';
-          kick.addEventListener('click', () => this.hostKickParticipantFromLobby(p.clientId));
-          chip.appendChild(kick);
-        }
-
         this.dom.lobbyPeers.appendChild(chip);
       }
     }
@@ -887,6 +897,8 @@
         (Bridge.isOfficialFree4Talk ? 'f4t' : 'std') +
         '|' +
         Net.isHost +
+        '|' +
+        Net.clientId +
         '|' +
         this.options.maxPlayers +
         '|' +
@@ -903,7 +915,7 @@
       for (const cfg of seatsCfg) {
         const seat = this.seatAssignments[cfg.idx] || { idx: cfg.idx, type: 'empty', playerId: null, team: cfg.defaultTeam };
         const card = document.createElement('div');
-        card.className = 'seat-card';
+        card.className = 'seat-card' + (seat.type === 'open' ? ' is-open-seat' : '');
         card.style.borderColor = seat.type === 'empty' ? 'rgba(255,255,255,0.09)' : cfg.color;
 
         const top = document.createElement('div');
@@ -928,95 +940,254 @@
             this._broadcastLobbyConfig();
           });
           top.appendChild(teamBtn);
+        } else if (seat.type === 'open') {
+          const pill = document.createElement('span');
+          pill.className = 'seat-status-pill seat-status-open';
+          pill.textContent = 'OPEN';
+          top.appendChild(pill);
+        } else if (seat.type === 'empty') {
+          const pill = document.createElement('span');
+          pill.className = 'seat-status-pill seat-status-closed';
+          pill.textContent = 'CLOSED';
+          top.appendChild(pill);
         }
         card.appendChild(top);
 
-        // Seat Occupant Selector (Human participant / AI Bot / Empty)
+        // Seat Position Picker (Host) OR Status/Join (Guest)
         const controls = document.createElement('div');
         controls.className = 'seat-controls';
-        const sel = document.createElement('select');
-        sel.className = 'seat-select';
-        sel.setAttribute('aria-label', `${cfg.label} Seat Assignment`);
-        sel.disabled = !Net.isHost;
+        if (Net.isHost) {
+          const pickerBtn = document.createElement('button');
+          pickerBtn.type = 'button';
+          pickerBtn.className = 'seat-picker-btn';
+          pickerBtn.setAttribute('aria-label', `${cfg.label} Seat Assignment`);
+          pickerBtn.setAttribute('aria-haspopup', 'listbox');
 
-        const optEmpty = document.createElement('option');
-        optEmpty.value = 'empty:';
-        optEmpty.textContent = 'Empty Seat';
-        sel.appendChild(optEmpty);
-
-        const optBot = document.createElement('option');
-        optBot.value = 'bot:';
-        optBot.textContent = '🤖 AI Bot';
-        sel.appendChild(optBot);
-
-        players.forEach((p, idx) => {
-          const opt = document.createElement('option');
-          opt.value = `human:${p.clientId}`;
-          const base = p.clientId === Net.clientId ? 'You (Host)' : `Participant ${idx + 1}`;
-          opt.textContent = p.online ? `👤 ${base}` : `⚠️ ${base} (OFFLINE)`;
-          sel.appendChild(opt);
-        });
-
-        sel.value = seat.type === 'human' && seat.playerId ? `human:${seat.playerId}` : `${seat.type}:`;
-        sel.addEventListener('change', () => {
-          if (!Net.isHost) return;
-          this._userCustomizedSeats = true;
-          const [nextType, nextId] = sel.value.split(':');
-          if (nextType === 'human' && nextId) {
-            // Unassign from previous seat if moving a player to a custom seat/color
-            for (const other of this.seatAssignments) {
-              if (other.idx !== seat.idx && other.type === 'human' && other.playerId === nextId) {
-                other.type = 'empty';
-                other.playerId = null;
-              }
-            }
-            seat.type = 'human';
-            seat.playerId = nextId;
-          } else if (nextType === 'bot') {
-            seat.type = 'bot';
-            seat.playerId = null;
+          const btnLabel = document.createElement('span');
+          btnLabel.className = 'seat-picker-btn-label';
+          if (seat.type === 'human' && seat.playerId) {
+            btnLabel.appendChild(
+              this._buildProfileNode(seat.playerId, this._getPlayerFallbackLabel(seat.playerId), false, '84px')
+            );
+          } else if (seat.type === 'open') {
+            btnLabel.textContent = '🔓 Open for Join';
+          } else if (seat.type === 'bot') {
+            btnLabel.textContent = '🤖 AI Bot';
           } else {
-            seat.type = 'empty';
-            seat.playerId = null;
+            btnLabel.textContent = '🔒 Closed';
           }
-          this._renderLobbySeats(true);
-          this._broadcastLobbyConfig();
-        });
-        controls.appendChild(sel);
+          pickerBtn.appendChild(btnLabel);
+
+          const caret = document.createElement('span');
+          caret.className = 'seat-picker-caret';
+          caret.textContent = '▾';
+          pickerBtn.appendChild(caret);
+
+          pickerBtn.addEventListener('click', (ev) => {
+            ev.stopPropagation();
+            if (this._openPickerSeatIdx === cfg.idx && !this.dom.seatPickerPortal.classList.contains('hidden')) {
+              this._closeSeatPicker();
+            } else {
+              this._openSeatPicker(cfg.idx, pickerBtn);
+            }
+          });
+          controls.appendChild(pickerBtn);
+        }
         card.appendChild(controls);
 
-        // Live Profile Preview inside seat card
-        const prev = document.createElement('div');
-        prev.className = 'seat-preview';
-        const prevLeft = document.createElement('div');
-        prevLeft.className = 'seat-preview-left';
+        // Live Profile Preview + Guest Join/Leave Actions
         const pObj = seat.playerId ? Net.players.get(seat.playerId) : null;
-        prevLeft.appendChild(
-          this._buildProfileNode(
-            seat.type === 'human' ? seat.playerId : null,
-            this._getSeatDisplayLabel(seat),
-            false
-          )
-        );
-        if (seat.type === 'human' && pObj && !pObj.online) {
-          const off = document.createElement('span');
-          off.className = 'offline-tag';
-          off.textContent = 'OFFLINE';
-          prevLeft.appendChild(off);
-        }
-        prev.appendChild(prevLeft);
+        const showOfflineBadge = seat.type === 'human' && pObj && !pObj.online;
+        if (!Net.isHost || showOfflineBadge) {
+          const prev = document.createElement('div');
+          prev.className = 'seat-preview';
+          const prevLeft = document.createElement('div');
+          prevLeft.className = 'seat-preview-left';
+          prevLeft.appendChild(
+            this._buildProfileNode(
+              seat.type === 'human' ? seat.playerId : null,
+              this._getSeatDisplayLabel(seat),
+              false
+            )
+          );
+          if (showOfflineBadge) {
+            const off = document.createElement('span');
+            off.className = 'offline-tag';
+            off.textContent = 'OFFLINE';
+            prevLeft.appendChild(off);
+          }
+          prev.appendChild(prevLeft);
 
-        if (Net.isHost && seat.type === 'human' && seat.playerId && seat.playerId !== Net.clientId) {
-          const kBtn = document.createElement('button');
-          kBtn.type = 'button';
-          kBtn.className = 'mini-btn danger';
-          kBtn.textContent = 'Kick';
-          kBtn.addEventListener('click', () => this.hostKickParticipantFromLobby(seat.playerId));
-          prev.appendChild(kBtn);
-        }
+          if (!Net.isHost) {
+            if (seat.type === 'open') {
+              const joinBtn = document.createElement('button');
+              joinBtn.type = 'button';
+              joinBtn.className = 'mini-btn seat-join-btn';
+              joinBtn.textContent = 'Join Seat';
+              joinBtn.addEventListener('click', () => this.requestSeatClaim(cfg.idx));
+              prev.appendChild(joinBtn);
+            } else if (seat.type === 'human' && seat.playerId === Net.clientId) {
+              const leaveBtn = document.createElement('button');
+              leaveBtn.type = 'button';
+              leaveBtn.className = 'mini-btn seat-leave-btn';
+              leaveBtn.textContent = 'Leave Seat';
+              leaveBtn.addEventListener('click', () => this.requestSeatLeave(cfg.idx));
+              prev.appendChild(leaveBtn);
+            }
+          }
 
-        card.appendChild(prev);
+          card.appendChild(prev);
+        }
         this.dom.seatGrid.appendChild(card);
+      }
+    }
+
+    _closeSeatPicker() {
+      this._openPickerSeatIdx = null;
+      if (this.dom.seatPickerPortal) {
+        this.dom.seatPickerPortal.classList.add('hidden');
+        this.dom.seatPickerPortal.innerHTML = '';
+      }
+    }
+
+    _openSeatPicker(seatIdx, anchorBtn) {
+      if (!Net.isHost) return;
+      const portal = this.dom.seatPickerPortal;
+      const seat = this.seatAssignments[seatIdx];
+      if (!portal || !seat) return;
+
+      this._openPickerSeatIdx = seatIdx;
+      this._pickerOpenedAt = performance.now();
+      this._pickerOpenScrollTop = this.dom.lobbyCard ? this.dom.lobbyCard.scrollTop : 0;
+      portal.innerHTML = '';
+
+      const addOpt = (labelNodeOrText, isActive, onPick) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.role = 'option';
+        item.className = 'seat-picker-item' + (isActive ? ' active' : '');
+        const left = document.createElement('span');
+        left.className = 'seat-picker-item-left';
+        if (typeof labelNodeOrText === 'string') {
+          left.textContent = labelNodeOrText;
+        } else {
+          left.appendChild(labelNodeOrText);
+        }
+        item.appendChild(left);
+        if (isActive) {
+          const check = document.createElement('span');
+          check.textContent = '✓';
+          item.appendChild(check);
+        }
+        item.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this._closeSeatPicker();
+          onPick();
+        });
+        portal.appendChild(item);
+      };
+
+      addOpt('🔓 Open for Join', seat.type === 'open', () => this._assignSeatOption(seatIdx, 'open', null));
+      addOpt('🤖 AI Bot', seat.type === 'bot', () => this._assignSeatOption(seatIdx, 'bot', null));
+      addOpt('🔒 Closed', seat.type === 'empty', () => this._assignSeatOption(seatIdx, 'empty', null));
+
+      const players = Net.getPlayersArray();
+      if (players.length > 0) {
+        const sep = document.createElement('div');
+        sep.className = 'seat-picker-sep';
+        sep.textContent = 'Room Participants';
+        portal.appendChild(sep);
+
+        for (const p of players) {
+          const wrap = document.createElement('span');
+          wrap.className = 'seat-picker-item-left';
+          const dot = document.createElement('span');
+          dot.className = p.online ? 'dot-online' : 'dot-offline';
+          wrap.appendChild(dot);
+          wrap.appendChild(
+            this._buildProfileNode(p.clientId, this._getPlayerFallbackLabel(p.clientId), false, '118px')
+          );
+          if (p.clientId === Net.ownerId) {
+            const star = document.createElement('span');
+            star.textContent = '★';
+            wrap.appendChild(star);
+          }
+          if (!p.online) {
+            const off = document.createElement('span');
+            off.className = 'offline-tag';
+            off.textContent = 'OFFLINE';
+            wrap.appendChild(off);
+          }
+          addOpt(
+            wrap,
+            seat.type === 'human' && seat.playerId === p.clientId,
+            () => this._assignSeatOption(seatIdx, 'human', p.clientId)
+          );
+        }
+      }
+
+      portal.classList.remove('hidden');
+      const rect = anchorBtn.getBoundingClientRect();
+      const vw = global.innerWidth;
+      const vh = global.innerHeight;
+      const pw = Math.max(rect.width, portal.offsetWidth || 220);
+      const ph = portal.offsetHeight || 220;
+      const left = Math.max(8, Math.min(vw - pw - 8, rect.left));
+      const openBelow = rect.bottom + ph + 8 <= vh || rect.top < ph + 8;
+      const top = openBelow ? Math.min(vh - ph - 8, rect.bottom + 4) : Math.max(8, rect.top - ph - 4);
+      portal.style.width = `${Math.min(280, Math.round(pw))}px`;
+      portal.style.left = `${Math.round(left)}px`;
+      portal.style.top = `${Math.round(top)}px`;
+    }
+
+    _assignSeatOption(seatIdx, nextType, nextId = null) {
+      if (!Net.isHost) return;
+      const seat = this.seatAssignments[seatIdx];
+      if (!seat) return;
+      this._userCustomizedSeats = true;
+
+      if (nextType === 'human' && nextId) {
+        for (const other of this.seatAssignments) {
+          if (other.idx !== seat.idx && other.type === 'human' && other.playerId === nextId) {
+            other.type = 'open';
+            other.playerId = null;
+          }
+        }
+        seat.type = 'human';
+        seat.playerId = nextId;
+      } else if (nextType === 'bot') {
+        seat.type = 'bot';
+        seat.playerId = null;
+      } else if (nextType === 'open') {
+        seat.type = 'open';
+        seat.playerId = null;
+      } else {
+        seat.type = 'empty';
+        seat.playerId = null;
+      }
+      this._renderLobbySeats(true);
+      this._broadcastLobbyConfig();
+    }
+
+    requestSeatClaim(seatIdx) {
+      if (this.phase !== 'lobby') return;
+      const seat = this.seatAssignments[seatIdx];
+      if (!seat || seat.type !== 'open') return;
+      if (Net.isHost || Net.transport === 'solo') {
+        this._assignSeatOption(seatIdx, 'human', Net.clientId);
+      } else {
+        Net.sendPacket({ kind: 'REQ_SEAT_CLAIM', seatIdx }, Net.ownerId, 'TCP');
+      }
+    }
+
+    requestSeatLeave(seatIdx) {
+      if (this.phase !== 'lobby') return;
+      const seat = this.seatAssignments[seatIdx];
+      if (!seat || seat.type !== 'human' || seat.playerId !== Net.clientId) return;
+      if (Net.isHost || Net.transport === 'solo') {
+        this._assignSeatOption(seatIdx, 'open', null);
+      } else {
+        Net.sendPacket({ kind: 'REQ_SEAT_LEAVE', seatIdx }, Net.ownerId, 'TCP');
       }
     }
 
@@ -1034,96 +1205,12 @@
       );
     }
 
-    hostKickParticipantFromLobby(targetId) {
-      if (!Net.isHost || !targetId || targetId === Net.clientId) return;
-      this._userCustomizedSeats = true;
-      for (const s of this.seatAssignments) {
-        if (s.type === 'human' && s.playerId === targetId) {
-          s.type = 'empty';
-          s.playerId = null;
-        }
-      }
-      Net.kickParticipant(targetId, 'Removed from Ludo lobby by Host');
-      Audio.play('kick');
-      this._broadcastLobbyConfig();
-      this._renderLobbyPeers(Net.getPlayersArray());
-      this._renderLobbySeats(true);
-      this.showToast('Participant kicked from lobby');
-    }
-
-    /**
-     * Host-only mid-match kick: convert offline player to AI Bot or remove seat cleanly.
-     */
-    hostKickSeat(seatIdx, replacement = 'bot') {
-      if (!Net.isHost || this.phase !== 'playing' || !this.state) return false;
-      const seat = this.state.seats[seatIdx];
-      if (!seat || seat.type !== 'human' || seat.playerId === Net.clientId) return false;
-
-      const targetId = seat.playerId;
-      const cfg = this._getMeta().seatsCfg[seatIdx];
-      this._clearBotTimer();
-      if (this._diceTimer) {
-        global.clearInterval(this._diceTimer);
-        this._diceTimer = null;
-      }
-      this.isRolling = false;
-      this.dom.btnRollDice.classList.remove('rolling');
-      if (replacement === 'bot') {
-        seat.type = 'bot';
-        seat.playerId = `bot_${seatIdx}`;
-        this.seatAssignments[seatIdx].type = 'bot';
-        this.seatAssignments[seatIdx].playerId = null;
-        this.state.lastActionText = `${cfg.label} went offline — replaced with AI Bot by Host.`;
-      } else {
-        seat.type = 'empty';
-        seat.playerId = null;
-        this.seatAssignments[seatIdx].type = 'empty';
-        this.seatAssignments[seatIdx].playerId = null;
-        this.state.lastActionText = `${cfg.label} seat removed by Host.`;
-        if (this.state.turnSeat === seatIdx) {
-          const next = Core.findNextActiveSeat(this.state.seats, seatIdx, this._getMeta().finishProg);
-          this.state.turnSeat = next >= 0 ? next : seatIdx;
-          this.state.phase = 'ROLL';
-          this.state.consecutiveSixes = 0;
-        }
-      }
-      this._resetTurnDeadline();
-
-      if (targetId) {
-        Net.kickParticipant(targetId, 'Removed from active Ludo match by Host (Offline/AFK)');
-      }
-      Audio.play('kick');
-
-      const winner = Core.evaluateWinner(this.state);
-      if (winner) {
-        this.state.winner = winner;
-        this.state.phase = 'GAMEOVER';
-      }
-
-      if (Net.transport !== 'solo') {
-        Net.sendPacket({
-          kind: 'MATCH_SYNC',
-          state: this.state,
-          seats: this.seatAssignments,
-          options: this.options,
-          toast: this.state.lastActionText,
-        });
-      }
-
-      this._onMatchStateRefreshed();
-      if (this.state.phase === 'GAMEOVER') {
-        this._showResultsModal();
-      } else {
-        this._maybeScheduleTurnAutomation();
-      }
-      return true;
-    }
-
     // ==================== MATCH LIFECYCLE & NETWORK PACKETS ====================
     startMatchAsHost() {
       if (!Net.isHost && Net.transport !== 'solo') return;
+      this._closeSeatPicker();
 
-      const activeSeats = this.seatAssignments.filter((s) => s.type !== 'empty');
+      const activeSeats = this.seatAssignments.filter((s) => s.type === 'human' || s.type === 'bot');
       if (activeSeats.length < 2) {
         this.showToast('Assign at least 2 players or bots to start!');
         return;
@@ -1149,6 +1236,7 @@
     }
 
     _enterLobby() {
+      this._closeSeatPicker();
       this._clearAllTimers();
       this.state = null;
       this.turnDeadlineTs = 0;
@@ -1166,6 +1254,7 @@
     }
 
     _beginMatch(state, seats, options) {
+      this._closeSeatPicker();
       this._clearAllTimers();
       if (options) Object.assign(this.options, options);
       if (Array.isArray(seats)) this.seatAssignments = seats.map((s) => ({ ...s }));
@@ -1200,6 +1289,22 @@
         } else {
           this._syncOptionsUi();
           this._renderLobbySeats(true);
+        }
+        return;
+      }
+
+      if (msg.kind === 'REQ_SEAT_CLAIM' && Net.isHost && this.phase === 'lobby') {
+        const seat = this.seatAssignments[msg.seatIdx];
+        if (seat && seat.type === 'open' && from) {
+          this._assignSeatOption(seat.idx, 'human', from);
+        }
+        return;
+      }
+
+      if (msg.kind === 'REQ_SEAT_LEAVE' && Net.isHost && this.phase === 'lobby') {
+        const seat = this.seatAssignments[msg.seatIdx];
+        if (seat && seat.type === 'human' && seat.playerId === from) {
+          this._assignSeatOption(seat.idx, 'open', null);
         }
         return;
       }
@@ -1642,17 +1747,6 @@
         homePill.className = 'home-score-pill';
         homePill.textContent = `${homeCount}/4`;
         right.appendChild(homePill);
-
-        // Host Kick Controls on any other human seat (highlighted when offline!)
-        if (Net.isHost && s.type === 'human' && s.playerId !== Net.clientId) {
-          const botBtn = document.createElement('button');
-          botBtn.type = 'button';
-          botBtn.className = isOffline ? 'mini-btn danger' : 'mini-btn';
-          botBtn.textContent = isOffline ? 'Kick→Bot' : 'Kick';
-          botBtn.title = isOffline ? 'Replace offline player with AI Bot' : 'Kick player to Bot';
-          botBtn.addEventListener('click', () => this.hostKickSeat(s.idx, 'bot'));
-          right.appendChild(botBtn);
-        }
 
         row.appendChild(left);
         row.appendChild(right);
