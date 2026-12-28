@@ -90,14 +90,18 @@
 
     unlock() {
       const ctx = this._ensureContext();
-      if (!ctx) return;
+      if (!ctx || ctx.state === 'running' || this._resuming) return;
       if (ctx.state === 'suspended') {
+        this._resuming = true;
         ctx.resume().then(() => {
+          this._resuming = false;
           this._syncGain();
           if (this._musicPlaying && this.musicEnabled) {
             this._nextNoteTime = Math.max(this._nextNoteTime, ctx.currentTime + 0.05);
           }
-        }).catch(() => {});
+        }).catch(() => {
+          this._resuming = false;
+        });
       } else {
         this._syncGain();
       }

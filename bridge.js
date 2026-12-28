@@ -73,8 +73,15 @@
     }
 
     init() {
-      if (this.inIframe) {
-        this.sendToParent({ cmd: 'READY' });
+      if (!this.inIframe) return;
+      this.sendToParent({ cmd: 'READY' });
+      // Retry handshake briefly in case Android Chrome WebView parent attaches after iframe load
+      for (const delayMs of [650, 1500]) {
+        global.setTimeout(() => {
+          if (!this.receivedMe && !this.parentRelayEnabled) {
+            this.sendToParent({ cmd: 'READY' });
+          }
+        }, delayMs);
       }
     }
 

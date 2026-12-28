@@ -102,11 +102,8 @@
       this._moveTimers = new Set();
       this._toastTimer = null;
       this._rafId = null;
-      this._lastRollReqAt = 0;
-      this._lastMoveReqAt = 0;
-      this._lastDicePointerDownAt = 0;
-      this._lastCanvasPointerDownAt = 0;
-      this._moveEpoch = 0;
+      this._resizeRaf = 0;
+      this._resetRuntimeFlags();
 
       this._cacheDom();
       this._applyPrefs();
@@ -228,13 +225,21 @@
       return true;
     }
 
+    _scheduleResize() {
+      if (this._resizeRaf) return;
+      this._resizeRaf = global.requestAnimationFrame(() => {
+        this._resizeRaf = 0;
+        this._resizeBoard();
+      });
+    }
+
     _bindEvents() {
       global.addEventListener('resize', () => {
-        this._resizeBoard();
+        this._scheduleResize();
         this._closeSeatPicker();
       });
       if (typeof ResizeObserver === 'function' && this.dom.boardWrap) {
-        this._boardResizeObs = new ResizeObserver(() => this._resizeBoard());
+        this._boardResizeObs = new ResizeObserver(() => this._scheduleResize());
         this._boardResizeObs.observe(this.dom.boardWrap);
       }
 
@@ -522,7 +527,10 @@
       this.dom.canvas.addEventListener('click', onCanvasTrigger);
       this.dom.canvas.addEventListener('pointermove', (e) => this._onCanvasMove(e));
       this.dom.canvas.addEventListener('pointerleave', () => {
-        this._hoverTokenIdx = null;
+        if (this._hoverTokenIdx !== null) {
+          this._hoverTokenIdx = null;
+          this._canvasDirty = true;
+        }
         this.dom.canvas.style.cursor = 'default';
       });
 
@@ -1109,9 +1117,10 @@
     }
 
     _syncOverlayPositions() {
-      if (this.phase !== 'playing' || !this.state) return;
+      if (this.phase !== 'playing' || !this.state || this._yardBadgeEls.size === 0) return;
       const meta = this._getMeta();
       const scale = Math.max(0.42, Math.min(1.06, this._canvasCssW / 540));
+      const needsMeasure = this._overlayMeasuredCanvasW !== this._canvasCssW;
 
       for (const seat of this.state.seats) {
         if (seat.type === 'empty') continue;
@@ -1121,14 +1130,23 @@
         const entry = this._yardBadgeEls.get(seat.idx);
         if (entry) {
           const badge = entry.badge;
+          if (needsMeasure || !entry.w) {
+            entry.w = badge.offsetWidth || 64;
+            entry.h = badge.offsetHeight || 20;
+          }
           const pos = this._boardToOverlayCss(cfg.nameAnchor[0], cfg.nameAnchor[1]);
-          const halfW = Math.max(24, (badge.offsetWidth * scale) * 0.5 + 2);
-          const halfH = Math.max(9, (badge.offsetHeight * scale) * 0.5 + 2);
+          const halfW = Math.max(24, (entry.w * scale) * 0.5 + 2);
+          const halfH = Math.max(9, (entry.h * scale) * 0.5 + 2);
           const clampedX = Math.max(halfW, Math.min(this._canvasCssW - halfW, pos.x));
           const clampedY = Math.max(halfH, Math.min(this._canvasCssH - halfH, pos.y));
-          badge.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
+          const tf = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
+          if (entry.lastTransform !== tf) {
+            entry.lastTransform = tf;
+            badge.style.transform = tf;
+          }
         }
       }
+      this._overlayMeasuredCanvasW = this._canvasCssW;
     }
 
     // ==================== LOBBY & NETWORK SYNC (CACHED IN-PLACE UPDATES) ====================
@@ -1791,6 +1809,21 @@
       this._beginMatch(nextState, this.seatAssignments, this.options);
     }
 
+    /** Clears transient per-turn timing/canvas/input flags without dropping resize handles. */
+    _resetRuntimeFlags() {
+      this._lastRollReqAt = 0;
+      this._lastMoveReqAt = 0;
+      this._lastDicePointerDownAt = 0;
+      this._lastCanvasPointerDownAt = 0;
+      this._moveEpoch = 0;
+      this._canvasDirty = true;
+      this._lastRenderTs = 0;
+      this._lastTimerVis = null;
+      this._lastTimerText = '';
+      this._lastTimerUrgent = null;
+      this._overlayMeasuredCanvasW = 0;
+    }
+
     _enterLobby() {
       this._closeSeatPicker();
       this._clearAllTimers();
@@ -1802,11 +1835,7 @@
       this._lastMatchCardsSig = '';
       this.phase = 'lobby';
       this.isRolling = false;
-      this._lastRollReqAt = 0;
-      this._lastMoveReqAt = 0;
-      this._lastDicePointerDownAt = 0;
-      this._lastCanvasPointerDownAt = 0;
-      this._moveEpoch = 0;
+      this._resetRuntimeFlags();
       this._syncActiveDiceRollingUi(false, null);
       this.tokenAnims.clear();
       Audio.stopMusic();
@@ -1830,11 +1859,7 @@
       this.state = state;
       this.phase = 'playing';
       this.isRolling = false;
-      this._lastRollReqAt = 0;
-      this._lastMoveReqAt = 0;
-      this._lastDicePointerDownAt = 0;
-      this._lastCanvasPointerDownAt = 0;
-      this._moveEpoch = 0;
+      this._resetRuntimeFlags();
       this._lastTickSec = -1;
       this._lastTurnCueKey = '';
       this._syncActiveDiceRollingUi(false, null);
@@ -2265,14 +2290,28 @@
 
     _checkTurnTimerTimeout() {
       if (!this.turnDeadlineTs || this.phase !== 'playing' || !this.state || this.state.phase === 'GAMEOVER') {
-        this.dom.turnTimerPill.classList.add('hidden');
+        if (this._lastTimerVis !== false) {
+          this._lastTimerVis = false;
+          this.dom.turnTimerPill.classList.add('hidden');
+        }
         return;
       }
       const remMs = this.turnDeadlineTs - Date.now();
       const remSec = Math.max(0, Math.ceil(remMs / 1000));
-      this.dom.turnTimerPill.classList.remove('hidden');
-      this.dom.turnTimerPill.textContent = `${remSec}s`;
-      this.dom.turnTimerPill.classList.toggle('urgent', remSec <= 5);
+      const txt = `${remSec}s`;
+      const urgent = remSec <= 5;
+      if (this._lastTimerVis !== true) {
+        this._lastTimerVis = true;
+        this.dom.turnTimerPill.classList.remove('hidden');
+      }
+      if (this._lastTimerText !== txt) {
+        this._lastTimerText = txt;
+        this.dom.turnTimerPill.textContent = txt;
+      }
+      if (this._lastTimerUrgent !== urgent) {
+        this._lastTimerUrgent = urgent;
+        this.dom.turnTimerPill.classList.toggle('urgent', urgent);
+      }
 
       if (remSec <= 5 && remSec > 0 && remSec !== this._lastTickSec && this._isMyTurn()) {
         this._lastTickSec = remSec;
@@ -2298,6 +2337,7 @@
     // ==================== STATE REFRESH & MODALS ====================
     _onMatchStateRefreshed() {
       if (!this.state) return;
+      this._canvasDirty = true;
       const meta = this._getMeta();
       const cfg = meta.seatsCfg[this.state.turnSeat];
       const myTurn = this._isMyTurn();
@@ -2383,17 +2423,26 @@
     // ==================== BOARD SIZING, INTERACTION & LUDO KING CANVAS ENGINE ====================
     _resizeBoard() {
       const rect = this.dom.boardWrap.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
       const size = Math.max(120, Math.floor(Math.min(rect.width, rect.height) - 4));
+      const dpr = Math.min(2, global.devicePixelRatio || 1);
+      if (this._canvasCssW === size && this._canvasCssH === size && this._dpr === dpr) return;
+
       this._canvasCssW = size;
       this._canvasCssH = size;
-      this._dpr = Math.min(2, global.devicePixelRatio || 1);
+      this._dpr = dpr;
+      this._overlayMeasuredCanvasW = 0;
 
       this.dom.boardStage.style.width = `${size}px`;
       this.dom.boardStage.style.height = `${size}px`;
       this.dom.canvas.style.width = `${size}px`;
       this.dom.canvas.style.height = `${size}px`;
-      this.dom.canvas.width = Math.round(size * this._dpr);
-      this.dom.canvas.height = Math.round(size * this._dpr);
+      const targetPx = Math.round(size * dpr);
+      if (this.dom.canvas.width !== targetPx || this.dom.canvas.height !== targetPx) {
+        this.dom.canvas.width = targetPx;
+        this.dom.canvas.height = targetPx;
+      }
+      this._canvasDirty = true;
     }
 
     _getTokenVisualGridPos(seatIdx, tokenIdx, nowTs) {
@@ -2521,7 +2570,11 @@
     }
 
     _onCanvasMove(ev) {
-      this._hoverTokenIdx = this._pickCanvasLegalToken(ev);
+      const next = this._pickCanvasLegalToken(ev);
+      if (next !== this._hoverTokenIdx) {
+        this._hoverTokenIdx = next;
+        this._canvasDirty = true;
+      }
       this.dom.canvas.style.cursor = this._hoverTokenIdx !== null ? 'pointer' : 'default';
     }
 
@@ -2559,6 +2612,7 @@
         const dt = Math.min(0.05, Math.max(0, (nowTs - prevTs) / 1000));
         prevTs = nowTs;
 
+        const hasParticles = this.particles.length > 0;
         for (let i = this.particles.length - 1; i >= 0; i--) {
           const p = this.particles[i];
           p.gx += p.vx * dt;
@@ -2572,7 +2626,23 @@
           this._syncOverlayPositions(nowTs);
         }
 
-        this._renderCanvas(nowTs);
+        const activeAnim = this.tokenAnims.size > 0 || hasParticles || this.particles.length > 0;
+        const pulseMove =
+          this.phase === 'playing' &&
+          this._isMyTurn() &&
+          this.state &&
+          this.state.phase === 'MOVE' &&
+          !this.isRolling;
+
+        const shouldDraw =
+          this._canvasDirty ||
+          (this.phase === 'playing' && (activeAnim || (pulseMove && nowTs - this._lastRenderTs >= 40)));
+
+        if (shouldDraw) {
+          this._canvasDirty = false;
+          this._lastRenderTs = nowTs;
+          this._renderCanvas(nowTs);
+        }
         this._rafId = global.requestAnimationFrame(tick);
       };
       this._rafId = global.requestAnimationFrame(tick);
@@ -3231,7 +3301,12 @@
     }
   }
 
-  global.addEventListener('DOMContentLoaded', () => {
-    global.__LUDO__ = new LudoArenaApp();
-  });
+  const initLudoApp = () => {
+    if (!global.__LUDO__) global.__LUDO__ = new LudoArenaApp();
+  };
+  if (document.readyState === 'loading') {
+    global.addEventListener('DOMContentLoaded', initLudoApp, { once: true });
+  } else {
+    initLudoApp();
+  }
 })(window);
