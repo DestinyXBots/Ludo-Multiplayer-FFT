@@ -946,11 +946,18 @@
       this._updateMatchPlayerCardsState();
     }
 
-    _syncActiveDiceRollingUi(isRolling, faceVal = null) {
-      const turnSeat = this.state ? this.state.turnSeat : -1;
+    _syncActiveDiceRollingUi(isRolling, faceVal = null, seatIdxOverride = null) {
+      const targetSeat =
+        seatIdxOverride !== null && seatIdxOverride !== undefined
+          ? seatIdxOverride
+          : this.state
+            ? this.state.turnSeat
+            : -1;
       const isOver = !this.state || this.state.phase === 'GAMEOVER';
       for (const [sIdx, refs] of this._matchCardRefs.entries()) {
-        const active = !isOver && sIdx === turnSeat;
+        const active = !isOver && sIdx === targetSeat;
+        refs.diceBox.classList.toggle('is-turn-dice', active);
+        refs.diceBox.setAttribute('aria-hidden', active ? 'false' : 'true');
         refs.diceBtn.classList.toggle('rolling', active && isRolling);
         if (active && faceVal !== null && faceVal !== undefined) {
           refs.diceFace.setAttribute('data-val', String(faceVal));
@@ -1952,7 +1959,8 @@
 
       if (msg.kind === 'DICE_ROLL' && msg.state && !Net.isHost) {
         this.state = msg.state;
-        this._animateDiceThenRefresh(msg.dice, () => {
+        const rSeat = typeof msg.seatIdx === 'number' ? msg.seatIdx : msg.state.turnSeat;
+        this._animateDiceThenRefresh(msg.dice, rSeat, () => {
           this._playTurnSignIfNeeded();
         });
         return;
@@ -2005,9 +2013,9 @@
       if (!res.ok) return;
 
       if (Net.transport !== 'solo') {
-        Net.sendPacket({ kind: 'DICE_ROLL', dice, state: this.state });
+        Net.sendPacket({ kind: 'DICE_ROLL', dice, seatIdx, state: this.state });
       }
-      this._animateDiceThenRefresh(dice, () => {
+      this._animateDiceThenRefresh(dice, seatIdx, () => {
         if (!this.state) return;
         this._playTurnSignIfNeeded();
         if (this.state.phase === 'MOVE') {
@@ -2075,13 +2083,19 @@
       this._playMoveAnimationAndAdvance(msg);
     }
 
-    _animateDiceThenRefresh(finalVal, onDone) {
+    _animateDiceThenRefresh(finalVal, rollingSeatIdx, onDone) {
       if (this._diceTimer) {
         global.clearInterval(this._diceTimer);
         this._diceTimer = null;
       }
+      const rSeat =
+        rollingSeatIdx !== null && rollingSeatIdx !== undefined
+          ? rollingSeatIdx
+          : this.state
+            ? this.state.turnSeat
+            : -1;
       this.isRolling = true;
-      this._syncActiveDiceRollingUi(true, null);
+      this._syncActiveDiceRollingUi(true, null, rSeat);
       Audio.play('dice');
       let ticks = 0;
       this._diceTimer = global.setInterval(() => {
@@ -2089,18 +2103,18 @@
           global.clearInterval(this._diceTimer);
           this._diceTimer = null;
           this.isRolling = false;
-          this._syncActiveDiceRollingUi(false, null);
+          this._syncActiveDiceRollingUi(false, null, null);
           return;
         }
         this.diceAnimVal = 1 + Math.floor(Math.random() * 6);
-        this._syncActiveDiceRollingUi(true, this.diceAnimVal);
+        this._syncActiveDiceRollingUi(true, this.diceAnimVal, rSeat);
         ticks++;
         if (ticks >= 4) {
           global.clearInterval(this._diceTimer);
           this._diceTimer = null;
           this.isRolling = false;
           this.diceAnimVal = finalVal;
-          this._syncActiveDiceRollingUi(false, finalVal);
+          this._syncActiveDiceRollingUi(false, finalVal, rSeat);
           this._lastRollReqAt = 0;
           this._lastMoveReqAt = 0;
           this._onMatchStateRefreshed();
