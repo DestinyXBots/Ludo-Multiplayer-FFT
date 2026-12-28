@@ -1595,6 +1595,16 @@ body {
   }
 }
 
+@media (max-width: 390px) {
+  .badge-room {
+    display: none;
+  }
+  .topbar-icon {
+    width: 18px;
+    height: 18px;
+  }
+}
+
 @media (max-width: 520px) {
   .seat-grid,
   .seat-grid.seats-wide,
