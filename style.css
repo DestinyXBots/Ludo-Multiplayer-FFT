@@ -18,6 +18,16 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+button,
+.choice-pill,
+.lk-dice-box {
+  touch-action: manipulation;
+}
+
+.f4t-profile-iframe {
+  pointer-events: none;
+}
+
 html,
 body {
   margin: 0;
@@ -605,10 +615,15 @@ body {
   transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
 }
 
+.lk-card.is-active-turn {
+  cursor: pointer;
+}
+
 .lk-dice-box.is-turn-dice {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
+  cursor: pointer;
   transform: scale(1);
   box-shadow: 0 0 14px var(--seat-color), 0 6px 14px rgba(0, 0, 0, 0.55);
 }
@@ -1723,8 +1738,8 @@ body {
   .player-wing,
   .player-wing.wing-2col,
   .player-wing.wing-3plus {
-    --dice-px: 19px;
-    flex: 0 0 70px;
+    --dice-px: 23px;
+    flex: 0 0 72px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1735,7 +1750,7 @@ body {
   .lk-card,
   .wing-2col .lk-card,
   .wing-3plus .lk-card {
-    width: 68px;
+    width: 70px;
     gap: 1px;
   }
   .lk-card-stats,
@@ -1773,11 +1788,11 @@ body {
   .lk-dice-box,
   .wing-2col .lk-dice-box,
   .wing-3plus .lk-dice-box {
-    width: 24px;
-    height: 32px;
-    flex: 0 0 24px;
+    width: 28px;
+    height: 36px;
+    flex: 0 0 28px;
     padding: 1px;
-    border-radius: 6px;
+    border-radius: 7px;
     border-width: 1.5px;
   }
   .roll-prompt-tag {

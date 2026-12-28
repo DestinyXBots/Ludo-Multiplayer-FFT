@@ -213,6 +213,21 @@
       }
     }
 
+    /** Deduplicates synthetic click events that follow a primary pointerdown on touch/mouse. */
+    _shouldTriggerPointerEvent(ev, tsField, windowMs = 800) {
+      if (!ev || ev.isPrimary === false) return false;
+      if (ev.type === 'pointerdown') {
+        if (ev.pointerType === 'mouse' && ev.button !== 0) return false;
+        this[tsField] = performance.now();
+        return true;
+      }
+      if (ev.type === 'click') {
+        if (ev.button !== 0) return false;
+        return performance.now() - (this[tsField] || 0) >= windowMs;
+      }
+      return true;
+    }
+
     _bindEvents() {
       global.addEventListener('resize', () => {
         this._resizeBoard();
@@ -304,7 +319,8 @@
       this.dom.btnMusicToggle.addEventListener('click', toggleMusic);
       if (this.dom.btnMusicTop) this.dom.btnMusicTop.addEventListener('click', toggleMusic);
 
-      this.dom.btnLobbyBack.addEventListener('click', () => {
+      this.dom.btnLobbyBack.addEventListener('click', (e) => {
+        if (e && e.detail > 0 && e.currentTarget) e.currentTarget.blur();
         Audio.play('click');
         if (Net.transport !== 'solo' && !Net.isHost) {
           this.showToast('Only Host can return everyone to Lobby');
@@ -499,14 +515,7 @@
       });
 
       const onCanvasTrigger = (e) => {
-        if (e && e.type === 'pointerdown') {
-          if (e.isPrimary === false) return;
-          if (e.pointerType === 'mouse' && e.button !== 0) return;
-          this._lastCanvasPointerDownAt = performance.now();
-        } else if (e && e.type === 'click') {
-          if (e.button !== 0) return;
-          if (performance.now() - this._lastCanvasPointerDownAt < 700) return;
-        }
+        if (!this._shouldTriggerPointerEvent(e, '_lastCanvasPointerDownAt', 700)) return;
         this._onCanvasClick(e);
       };
       this.dom.canvas.addEventListener('pointerdown', onCanvasTrigger);
@@ -792,14 +801,8 @@
         card.className = 'lk-card';
         card.dataset.seat = String(s.idx);
         const onCardRollTap = (ev) => {
-          if (ev && ev.target && ev.target.closest && ev.target.closest('.dice-btn')) return;
-          if (ev && ev.type === 'pointerdown') {
-            if (ev.isPrimary === false) return;
-            if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-            this._lastDicePointerDownAt = performance.now();
-          } else if (ev && ev.type === 'click' && performance.now() - this._lastDicePointerDownAt < 800) {
-            return;
-          }
+          if (ev && ev.target && ev.target.closest && ev.target.closest('.lk-dice-box')) return;
+          if (!this._shouldTriggerPointerEvent(ev, '_lastDicePointerDownAt', 800)) return;
           if (this._isMyTurn() && this.state && this.state.turnSeat === s.idx && this.state.phase === 'ROLL') {
             this.requestRoll();
           }
@@ -886,17 +889,13 @@
 
         const onSeatDiceTrigger = (ev) => {
           if (ev) ev.stopPropagation();
-          if (ev && ev.type === 'pointerdown') {
-            if (ev.isPrimary === false) return;
-            if (ev.pointerType === 'mouse' && ev.button !== 0) return;
-            this._lastDicePointerDownAt = performance.now();
-          } else if (ev && ev.type === 'click' && performance.now() - this._lastDicePointerDownAt < 800) {
-            return;
-          }
+          if (!this._shouldTriggerPointerEvent(ev, '_lastDicePointerDownAt', 800)) return;
           if (this._isMyTurn() && this.state && this.state.turnSeat === s.idx && this.state.phase === 'ROLL') {
             this.requestRoll();
           }
         };
+        diceBox.addEventListener('pointerdown', onSeatDiceTrigger);
+        diceBox.addEventListener('click', onSeatDiceTrigger);
         diceBtn.addEventListener('pointerdown', onSeatDiceTrigger);
         diceBtn.addEventListener('click', onSeatDiceTrigger);
 
@@ -2481,9 +2480,16 @@
       const meta = this._getMeta();
       const scaleMult = meta.maxSeats <= 4 ? 1 : meta.maxSeats <= 6 ? 0.92 : 0.80;
       const headOffset = 0.36 * scaleMult;
+      const cellPx = rect.width / BOARD_CELLS;
+      const isCoarseDefault =
+        typeof global.matchMedia === 'function' && global.matchMedia('(pointer: coarse)').matches;
+      const isTouchLike =
+        ev.pointerType === 'touch' ||
+        ev.pointerType === 'pen' ||
+        (isCoarseDefault && ev.pointerType !== 'mouse');
       const now = performance.now();
       let bestToken = null;
-      let bestDist = ev.pointerType === 'touch' || ev.pointerType === 'pen' ? 1.24 : 0.94;
+      let bestDist = Math.max(isTouchLike ? 1.24 : 0.94, (isTouchLike ? 28 : 16) / cellPx);
 
       for (const m of legal) {
         const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
@@ -2496,8 +2502,8 @@
         }
       }
       if (bestToken === null) {
-        const yardRadius = meta.boardType === 'classic4' ? 1.95 : 1.55;
-        let bestYardDist = yardRadius;
+        const baseYardRadius = meta.boardType === 'classic4' ? 1.95 : 1.55;
+        let bestYardDist = Math.max(baseYardRadius, (isTouchLike ? 34 : 22) / cellPx);
         for (const m of legal) {
           if (m.from !== -1) continue;
           const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
