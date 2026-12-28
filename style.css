@@ -10,7 +10,7 @@
   --accent: #facc15;
   --accent-strong: #f59e0b;
   --turn-color: #38bdf8;
-  --hub-dice-px: 52px;
+  --dice-px: 34px;
 }
 
 * {
@@ -307,7 +307,7 @@ body {
 }
 
 .player-wing {
-  flex: 0 0 142px;
+  flex: 0 0 162px;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -317,6 +317,15 @@ body {
   min-width: 0;
   min-height: 0;
   padding: 4px 0;
+}
+
+.player-wing.wing-2col {
+  flex: 0 0 284px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: space-around;
+  justify-items: center;
+  gap: 8px 10px;
 }
 
 .board-wrap {
@@ -348,7 +357,7 @@ body {
 
 /* ==================== FLOATING LUDO KING PLAYER CARDS ==================== */
 .lk-card {
-  width: 118px;
+  width: 152px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -359,8 +368,43 @@ body {
   transition: transform 0.2s ease, opacity 0.2s ease;
 }
 
+.lk-card-main {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.wing-right .lk-card-main {
+  flex-direction: row-reverse;
+}
+
+.wing-2col .lk-card {
+  width: 132px;
+}
+
+.wing-2col .lk-card-frame {
+  width: 84px;
+}
+
+.wing-2col .lk-avatar-slot {
+  width: 60px;
+  height: 44px;
+}
+
+.wing-2col {
+  --dice-px: 28px;
+}
+
+.wing-2col .lk-dice-box {
+  width: 38px;
+  height: 44px;
+  flex: 0 0 38px;
+}
+
 .lk-card.is-active-turn {
-  transform: scale(1.06);
+  transform: scale(1.04);
 }
 
 .lk-card.is-my-turn {
@@ -402,7 +446,7 @@ body {
 }
 
 .lk-card-frame {
-  width: 104px;
+  width: 96px;
   border-radius: 11px;
   padding: 3px;
   background: linear-gradient(180deg, #1d4ed8 0%, #0f255c 100%);
@@ -538,18 +582,35 @@ body {
   transform: scale(1.12);
 }
 
-/* ==================== CENTER HUB INTERACTIVE 3D DICE ==================== */
-.center-dice-hub {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 16;
+/* ==================== PER-PLAYER DICE BOXES (ONLY ACTIVE TURN VISIBLE) ==================== */
+.lk-dice-box {
+  --seat-color: #38bdf8;
+  width: 44px;
+  height: 52px;
+  flex: 0 0 44px;
+  border-radius: 11px;
+  background: rgba(8, 17, 42, 0.92);
+  border: 2px solid var(--seat-color);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
+  padding: 2px;
+  position: relative;
+  opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transform: scale(0.75);
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0.16s ease;
+}
+
+.lk-dice-box.is-turn-dice {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: scale(1);
+  box-shadow: 0 0 14px var(--seat-color), 0 6px 14px rgba(0, 0, 0, 0.55);
 }
 
 .dice-btn {
@@ -557,49 +618,50 @@ body {
   pointer-events: auto;
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
-  width: var(--hub-dice-px);
-  height: var(--hub-dice-px);
+  width: var(--dice-px);
+  height: var(--dice-px);
   padding: 0;
-  border-radius: calc(var(--hub-dice-px) * 0.24);
-  border: 2.5px solid rgba(255, 255, 255, 0.85);
-  background: linear-gradient(155deg, #38bdf8 0%, #0284c7 62%, #0369a1 100%);
+  border-radius: calc(var(--dice-px) * 0.24);
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  background: linear-gradient(155deg, #f8fafc 0%, #dbeafe 60%, #93c5fd 100%);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 0 18px rgba(56, 189, 248, 0.55), 0 6px 14px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
   transition: transform 0.14s ease, box-shadow 0.2s ease, filter 0.15s ease;
 }
 
 .dice-btn.can-roll {
-  border-color: #fef08a;
+  border-color: #fde047;
+  background: linear-gradient(155deg, #38bdf8 0%, #0284c7 62%, #0369a1 100%);
   animation: pulseRollGlow 1s ease-in-out infinite alternate;
 }
 
 .dice-btn.can-roll::after {
   content: '';
   position: absolute;
-  inset: -10px;
+  inset: -8px;
   border-radius: inherit;
 }
 
 @keyframes pulseRollGlow {
   from {
-    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 0 14px var(--turn-color), 0 6px 14px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.35), 0 0 12px var(--turn-color), 0 5px 12px rgba(0, 0, 0, 0.55);
   }
   to {
-    box-shadow: 0 0 0 6px rgba(250, 204, 21, 0.72), 0 0 28px var(--turn-color), 0 8px 18px rgba(0, 0, 0, 0.65);
+    box-shadow: 0 0 0 5px rgba(250, 204, 21, 0.78), 0 0 22px var(--turn-color), 0 7px 16px rgba(0, 0, 0, 0.65);
   }
 }
 
 .dice-btn:disabled {
   cursor: default;
-  opacity: 0.92;
-  filter: saturate(0.85);
+  opacity: 0.94;
+  filter: saturate(0.88);
 }
 
 .dice-btn.rolling {
-  animation: spinDice 0.3s linear infinite;
+  animation: spinDice 0.26s linear infinite;
 }
 
 @keyframes spinDice {
@@ -609,8 +671,8 @@ body {
 }
 
 .dice-face {
-  width: 72%;
-  height: 72%;
+  width: 74%;
+  height: 74%;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: repeat(3, 1fr);
@@ -618,20 +680,28 @@ body {
 }
 
 .dice-face .pip {
-  width: calc(var(--hub-dice-px) * 0.155);
-  height: calc(var(--hub-dice-px) * 0.155);
+  width: calc(var(--dice-px) * 0.16);
+  height: calc(var(--dice-px) * 0.16);
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.35);
+  background: #0f172a;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35);
   opacity: 0;
   transform: scale(0.5);
   transition: opacity 0.08s ease, transform 0.08s ease;
 }
 
+.dice-btn.can-roll .dice-face .pip {
+  background: #ffffff;
+  box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.35);
+}
+
 .dice-face[data-val="1"] .pip:nth-child(5) {
   opacity: 1;
   transform: scale(1.35);
-  background: #fef9c3;
+  background: #dc2626;
+}
+.dice-btn.can-roll .dice-face[data-val="1"] .pip:nth-child(5) {
+  background: #fef08a;
 }
 .dice-face[data-val="2"] .pip:nth-child(1),
 .dice-face[data-val="2"] .pip:nth-child(9) { opacity: 1; transform: scale(1); }
@@ -655,18 +725,18 @@ body {
 .dice-face[data-val="6"] .pip:nth-child(9) { opacity: 1; transform: scale(1); }
 
 .roll-prompt-tag {
-  margin-top: 3px;
-  padding: 1px 6px;
+  padding: 1px 5px;
   border-radius: 999px;
   background: #fde047;
   color: #0f172a;
-  font-size: 9px;
+  font-size: 7.5px;
   font-weight: 900;
-  letter-spacing: 0.4px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+  letter-spacing: 0.35px;
+  line-height: 1.15;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
 }
 
-/* ==================== BOARD OVERLAY: CACHED NAMEPLATES & TOKEN FOLLOWERS ==================== */
+/* ==================== BOARD OVERLAY: CACHED YARD NAMEPLATES ==================== */
 .canvas-profile-overlay {
   position: absolute;
   inset: 0;
@@ -702,23 +772,6 @@ body {
 .yard-profile-badge.is-offline {
   opacity: 0.65;
   border-color: #f87171 !important;
-}
-
-.token-follower-badge {
-  position: absolute;
-  left: 0;
-  top: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 5px 1px 3px;
-  border-radius: 999px;
-  background: rgba(8, 15, 36, 0.92);
-  border: 1.5px solid rgba(255, 255, 255, 0.55);
-  box-shadow: 0 3px 9px rgba(0, 0, 0, 0.65);
-  pointer-events: none;
-  will-change: transform;
-  z-index: 14;
 }
 
 .color-dot {
@@ -1435,11 +1488,12 @@ body {
 @media (max-width: 820px) and (orientation: portrait) {
   .match-stage {
     flex-direction: column;
-    padding: 4px 8px 8px;
+    padding: 4px 6px 8px;
     gap: 6px;
   }
   .player-wing,
   .player-wing.wing-2col {
+    --dice-px: 23px;
     flex: 0 0 auto;
     width: 100%;
     height: auto;
@@ -1447,7 +1501,7 @@ body {
     flex-direction: row;
     flex-wrap: nowrap;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
     padding: 0;
   }
   .board-wrap {
@@ -1457,29 +1511,51 @@ body {
     min-height: 0;
     overflow: hidden;
   }
-  .lk-card {
-    flex: 0 1 86px;
-    width: 84px;
+  .lk-card,
+  .wing-2col .lk-card {
+    flex: 0 1 82px;
+    width: 80px;
     gap: 2px;
   }
-  .lk-card-frame {
-    width: 78px;
+  .lk-card-main,
+  .wing-right .lk-card-main {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .lk-card-frame,
+  .wing-2col .lk-card-frame {
+    width: 74px;
     padding: 2px;
     border-radius: 9px;
   }
-  .lk-avatar-slot {
-    width: 54px;
-    height: 40px;
+  .lk-avatar-slot,
+  .wing-2col .lk-avatar-slot {
+    width: 52px;
+    height: 36px;
   }
   .lk-name-ribbon {
-    min-height: 15px;
+    min-height: 14px;
     padding: 1px 3px;
   }
   .lk-name-slot {
-    font-size: 9.5px;
+    font-size: 9px;
+  }
+  .lk-dice-box,
+  .wing-2col .lk-dice-box {
+    width: 68px;
+    height: 29px;
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: 3px;
+    padding: 2px 4px;
+    border-radius: 8px;
+  }
+  .roll-prompt-tag {
+    font-size: 7px;
+    padding: 1px 3px;
   }
   .lk-pips-bar {
-    padding: 2px 7px;
+    padding: 2px 6px;
     gap: 4px;
   }
   .lk-pip {
@@ -1487,7 +1563,7 @@ body {
     height: 6px;
   }
   .lk-card-stats {
-    min-height: 14px;
+    min-height: 13px;
   }
   .lk-stat-badge {
     font-size: 8.5px;
@@ -1514,51 +1590,87 @@ body {
     gap: 8px;
   }
   .player-wing {
-    flex: 0 0 120px;
+    --dice-px: 26px;
+    flex: 0 0 132px;
     gap: 4px;
   }
-  .player-wing.wing-2col {
-    flex: 0 0 186px;
+  .player-wing.wing-2col,
+  .player-wing.wing-3plus {
+    --dice-px: 22px;
+    flex: 0 0 214px;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-content: space-around;
     justify-items: center;
-    gap: 5px;
+    gap: 4px;
   }
   .lk-card {
-    width: 88px;
+    width: 122px;
     gap: 2px;
   }
+  .wing-2col .lk-card,
+  .wing-3plus .lk-card {
+    width: 102px;
+  }
+  .lk-card-main {
+    gap: 4px;
+  }
   .lk-card-frame {
-    width: 80px;
+    width: 78px;
     padding: 2px;
     border-radius: 9px;
   }
+  .wing-2col .lk-card-frame,
+  .wing-3plus .lk-card-frame {
+    width: 66px;
+  }
   .lk-avatar-slot {
-    width: 54px;
+    width: 52px;
+    height: 34px;
+  }
+  .wing-2col .lk-avatar-slot,
+  .wing-3plus .lk-avatar-slot {
+    width: 46px;
+    height: 30px;
+  }
+  .lk-dice-box {
+    width: 36px;
+    height: 40px;
+    flex: 0 0 36px;
+    border-radius: 9px;
+  }
+  .wing-2col .lk-dice-box,
+  .wing-3plus .lk-dice-box {
+    width: 30px;
     height: 36px;
+    flex: 0 0 30px;
+    border-radius: 8px;
+  }
+  .roll-prompt-tag {
+    font-size: 6.5px;
+    padding: 1px 3px;
   }
   .lk-name-ribbon {
     min-height: 14px;
     padding: 1px 3px;
   }
   .lk-name-slot {
-    font-size: 9px;
+    font-size: 8.5px;
   }
   .lk-card-stats {
-    min-height: 13px;
+    min-height: 12px;
   }
   .lk-stat-badge {
-    font-size: 8.5px;
+    font-size: 8px;
     padding: 0 4px;
   }
   .lk-pips-bar {
-    padding: 2px 7px;
-    gap: 4px;
+    padding: 2px 6px;
+    gap: 3px;
   }
   .lk-pip {
-    width: 6px;
-    height: 6px;
+    width: 5.5px;
+    height: 5.5px;
   }
   .lobby-card {
     padding: 10px 12px;

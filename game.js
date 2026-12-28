@@ -86,7 +86,6 @@
       this._lobbyCardRefs = new Map();
       this._matchCardRefs = new Map();
       this._yardBadgeEls = new Map();
-      this._followerEls = new Map();
       this._pickerRowCache = new Map();
       this._pickerInitDone = false;
       this._pickerBodyEl = null;
@@ -160,11 +159,6 @@
         canvas: document.getElementById('ludo-canvas'),
         ctx: document.getElementById('ludo-canvas').getContext('2d', { alpha: true }),
         overlayLayer: document.getElementById('canvas-profile-overlay'),
-
-        centerDiceHub: document.getElementById('center-dice-hub'),
-        btnRollDice: document.getElementById('btn-roll-dice'),
-        diceFace: document.getElementById('dice-face'),
-        rollPromptTag: document.getElementById('roll-prompt-tag'),
 
         lobbyOverlay: document.getElementById('lobby-overlay'),
         lobbyScrollBody: document.querySelector('.lobby-scroll-body'),
@@ -504,18 +498,6 @@
         this.showToast(changed ? 'Open slots filled with AI Bots' : 'No open slots to fill');
       });
 
-      const onDiceTrigger = (e) => {
-        if (e && e.type === 'pointerdown') {
-          if (e.isPrimary === false) return;
-          if (e.pointerType === 'mouse' && e.button !== 0) return;
-          this._lastDicePointerDownAt = performance.now();
-        } else if (e && e.type === 'click' && performance.now() - this._lastDicePointerDownAt < 800) {
-          return;
-        }
-        this.requestRoll();
-      };
-      this.dom.btnRollDice.addEventListener('pointerdown', onDiceTrigger);
-      this.dom.btnRollDice.addEventListener('click', onDiceTrigger);
       const onCanvasTrigger = (e) => {
         if (e && e.type === 'pointerdown') {
           if (e.isPrimary === false) return;
@@ -559,7 +541,7 @@
         if (this.phase !== 'playing' || !this.state || this.state.phase === 'GAMEOVER') return;
 
         const targetBtn = e.target && e.target.closest ? e.target.closest('button') : null;
-        if (targetBtn && targetBtn !== this.dom.btnRollDice && targetBtn.offsetParent !== null) return;
+        if (targetBtn && !targetBtn.classList.contains('dice-btn') && targetBtn.offsetParent !== null) return;
 
         if (e.code === 'Space' || e.code === 'Enter') {
           e.preventDefault();
@@ -810,6 +792,7 @@
         card.className = 'lk-card';
         card.dataset.seat = String(s.idx);
         const onCardRollTap = (ev) => {
+          if (ev && ev.target && ev.target.closest && ev.target.closest('.dice-btn')) return;
           if (ev && ev.type === 'pointerdown') {
             if (ev.isPrimary === false) return;
             if (ev.pointerType === 'mouse' && ev.button !== 0) return;
@@ -848,6 +831,9 @@
         stats.appendChild(teamBadge);
         stats.appendChild(offTag);
 
+        const mainRow = document.createElement('div');
+        mainRow.className = 'lk-card-main';
+
         const frame = document.createElement('div');
         frame.className = 'lk-card-frame';
         const turnRing = document.createElement('div');
@@ -870,6 +856,56 @@
         frame.appendChild(nameRibbon);
         frame.appendChild(bubble);
 
+        // Dedicated per-seat Dice Box (only visible when it is this player's turn)
+        const diceBox = document.createElement('div');
+        diceBox.className = 'lk-dice-box';
+        diceBox.dataset.seat = String(s.idx);
+        diceBox.style.setProperty('--seat-color', cfg.color);
+        diceBox.setAttribute('aria-hidden', 'true');
+
+        const diceBtn = document.createElement('button');
+        diceBtn.type = 'button';
+        diceBtn.className = 'dice-btn seat-dice-btn';
+        diceBtn.dataset.seat = String(s.idx);
+        diceBtn.setAttribute('aria-label', `Roll ${cfg.label} Dice`);
+        diceBtn.disabled = true;
+
+        const diceFace = document.createElement('span');
+        diceFace.className = 'dice-face';
+        diceFace.setAttribute('data-val', '6');
+        for (let pi = 0; pi < 9; pi++) {
+          const pip = document.createElement('span');
+          pip.className = 'pip';
+          diceFace.appendChild(pip);
+        }
+        diceBtn.appendChild(diceFace);
+
+        const rollTag = document.createElement('span');
+        rollTag.className = 'roll-prompt-tag hidden';
+        rollTag.textContent = 'ROLL';
+
+        const onSeatDiceTrigger = (ev) => {
+          if (ev) ev.stopPropagation();
+          if (ev && ev.type === 'pointerdown') {
+            if (ev.isPrimary === false) return;
+            if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+            this._lastDicePointerDownAt = performance.now();
+          } else if (ev && ev.type === 'click' && performance.now() - this._lastDicePointerDownAt < 800) {
+            return;
+          }
+          if (this._isMyTurn() && this.state && this.state.turnSeat === s.idx && this.state.phase === 'ROLL') {
+            this.requestRoll();
+          }
+        };
+        diceBtn.addEventListener('pointerdown', onSeatDiceTrigger);
+        diceBtn.addEventListener('click', onSeatDiceTrigger);
+
+        diceBox.appendChild(diceBtn);
+        diceBox.appendChild(rollTag);
+
+        mainRow.appendChild(frame);
+        mainRow.appendChild(diceBox);
+
         const pipsBar = document.createElement('div');
         pipsBar.className = 'lk-pips-bar';
         const pipEls = [];
@@ -881,7 +917,7 @@
         }
 
         card.appendChild(stats);
-        card.appendChild(frame);
+        card.appendChild(mainRow);
         card.appendChild(pipsBar);
 
         const container = side === 'left' ? this.dom.wingLeft : this.dom.wingRight;
@@ -895,13 +931,31 @@
           teamBadge,
           offTag,
           bubble,
+          diceBox,
+          diceBtn,
+          diceFace,
+          rollTag,
           pipEls,
         });
       }
 
-      this.dom.wingLeft.classList.toggle('wing-2col', leftCount >= 3);
-      this.dom.wingRight.classList.toggle('wing-2col', rightCount >= 3);
+      this.dom.wingLeft.classList.toggle('wing-3plus', leftCount >= 3);
+      this.dom.wingRight.classList.toggle('wing-3plus', rightCount >= 3);
+      this.dom.wingLeft.classList.toggle('wing-2col', leftCount >= 4);
+      this.dom.wingRight.classList.toggle('wing-2col', rightCount >= 4);
       this._updateMatchPlayerCardsState();
+    }
+
+    _syncActiveDiceRollingUi(isRolling, faceVal = null) {
+      const turnSeat = this.state ? this.state.turnSeat : -1;
+      const isOver = !this.state || this.state.phase === 'GAMEOVER';
+      for (const [sIdx, refs] of this._matchCardRefs.entries()) {
+        const active = !isOver && sIdx === turnSeat;
+        refs.diceBtn.classList.toggle('rolling', active && isRolling);
+        if (active && faceVal !== null && faceVal !== undefined) {
+          refs.diceFace.setAttribute('data-val', String(faceVal));
+        }
+      }
     }
 
     _updateMatchPlayerCardsState() {
@@ -909,6 +963,7 @@
       const meta = this._getMeta();
       const finishProg = meta.finishProg;
       const myTurn = this._isMyTurn();
+      const shownVal = this.isRolling ? this.diceAnimVal : (this.state.dice || this.diceAnimVal || 6);
 
       for (const s of this.state.seats) {
         const refs = this._matchCardRefs.get(s.idx);
@@ -918,11 +973,23 @@
         const isOnline = s.type !== 'human' || s.playerId === Net.clientId || Boolean(pInfo && pInfo.online);
         const isOffline = s.type === 'human' && !isOnline;
         const isActive = this.state.turnSeat === s.idx && this.state.phase !== 'GAMEOVER';
+        const canRollHere = isActive && myTurn && this.state.phase === 'ROLL' && !this.isRolling && this.tokenAnims.size === 0;
 
         refs.card.classList.toggle('is-active-turn', isActive);
-        refs.card.classList.toggle('is-my-turn', isActive && myTurn && this.state.phase === 'ROLL');
+        refs.card.classList.toggle('is-my-turn', canRollHere);
         refs.card.classList.toggle('is-offline', isOffline);
         refs.bubble.classList.toggle('hidden', !isActive);
+
+        refs.diceBox.classList.toggle('is-turn-dice', isActive);
+        refs.diceBox.setAttribute('aria-hidden', isActive ? 'false' : 'true');
+        refs.diceBtn.disabled = !canRollHere;
+        refs.diceBtn.classList.toggle('can-roll', canRollHere);
+        refs.diceBtn.classList.toggle('rolling', isActive && this.isRolling);
+        refs.diceBtn.style.borderColor = canRollHere ? '#fef08a' : cfg.light;
+        refs.rollTag.classList.toggle('hidden', !canRollHere);
+        if (isActive) {
+          refs.diceFace.setAttribute('data-val', String(shownVal));
+        }
 
         refs.capVal.textContent = String(s.captures || 0);
         refs.teamBadge.classList.toggle('hidden', this.state.teamMode !== 'teams');
@@ -955,7 +1022,7 @@
       }
     }
 
-    // ==================== BOARD OVERLAY: CACHED NAMEPLATES & TOKEN FOLLOWERS ====================
+    // ==================== BOARD OVERLAY: CACHED YARD NAMEPLATES ====================
     _rebuildOverlayNodes() {
       const seats = this.state ? this.state.seats : this.seatAssignments;
       const sig =
@@ -977,7 +1044,6 @@
 
       this.dom.overlayLayer.innerHTML = '';
       this._yardBadgeEls.clear();
-      this._followerEls.clear();
 
       if (this.phase !== 'playing') return;
 
@@ -991,7 +1057,7 @@
         const isF4T = Boolean(seat.type === 'human' && seat.playerId && Bridge.isOfficialFree4Talk && Net.transport === 'postmessage');
         if (!isF4T) continue;
 
-        // Cached Yard Edge Profile Badge (Free4Talk name/avatar iframe docked on board edge)
+        // Cached Yard Edge Profile Badge (Free4Talk name/avatar iframe docked on colored Yard section)
         const badge = document.createElement('div');
         badge.className = 'yard-profile-badge';
         badge.style.borderColor = cfg.color;
@@ -1016,22 +1082,6 @@
 
         this.dom.overlayLayer.appendChild(badge);
         this._yardBadgeEls.set(seat.idx, { badge, offTag });
-
-        // Token-Follower Profile Badge tracking active/lead pawn
-        const follower = document.createElement('div');
-        follower.className = 'token-follower-badge';
-        follower.style.borderColor = cfg.color;
-        follower.style.display = 'none';
-        const fSlot = document.createElement('span');
-        this._syncProfileSlot(fSlot, {
-          mode: 'inline',
-          playerId: seat.playerId,
-          fallbackText: this._getShortSeatName(seat),
-          mini: true,
-        });
-        follower.appendChild(fSlot);
-        this.dom.overlayLayer.appendChild(follower);
-        this._followerEls.set(seat.idx, follower);
       }
 
       this._refreshOverlayDynamicClasses();
@@ -1052,7 +1102,7 @@
       }
     }
 
-    _syncOverlayPositions(nowTs) {
+    _syncOverlayPositions() {
       if (this.phase !== 'playing' || !this.state) return;
       const meta = this._getMeta();
       const scale = Math.max(0.56, Math.min(1.06, this._canvasCssW / 540));
@@ -1072,39 +1122,7 @@
           const clampedY = Math.max(halfH, Math.min(this._canvasCssH - halfH, pos.y));
           badge.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
         }
-
-        const follower = this._followerEls.get(seat.idx);
-        if (follower) {
-          const targetToken = this._pickFollowerToken(seat);
-          if (!targetToken) {
-            follower.style.display = 'none';
-          } else {
-            follower.style.display = 'inline-flex';
-            const fScale = scale * 0.88;
-            const vis = this._getTokenVisualGridPos(seat.idx, targetToken.idx, nowTs);
-            const cssPos = this._boardToOverlayCss(vis.gx, vis.gy - 0.54);
-            const fHalfW = Math.max(22, (follower.offsetWidth * fScale) * 0.5 + 4);
-            const fHeight = Math.max(15, follower.offsetHeight * fScale + 4);
-            const fx = Math.max(fHalfW, Math.min(this._canvasCssW - fHalfW, cssPos.x));
-            const fy = Math.max(fHeight, Math.min(this._canvasCssH - 4, cssPos.y));
-            follower.style.transform = `translate3d(${fx.toFixed(1)}px, ${fy.toFixed(1)}px, 0) translate(-50%, -100%) scale(${fScale.toFixed(3)})`;
-          }
-        }
       }
-    }
-
-    _pickFollowerToken(seat) {
-      const finishProg = this._getMeta().finishProg;
-      for (const t of seat.tokens) {
-        if (this.tokenAnims.has(`${seat.idx}_${t.idx}`)) return t;
-      }
-      let best = null;
-      for (const t of seat.tokens) {
-        if (t.progress >= 0 && t.progress < finishProg) {
-          if (!best || t.progress > best.progress) best = t;
-        }
-      }
-      return best;
     }
 
     // ==================== LOBBY & NETWORK SYNC (CACHED IN-PLACE UPDATES) ====================
@@ -1783,7 +1801,7 @@
       this._lastDicePointerDownAt = 0;
       this._lastCanvasPointerDownAt = 0;
       this._moveEpoch = 0;
-      this.dom.btnRollDice.classList.remove('rolling');
+      this._syncActiveDiceRollingUi(false, null);
       this.tokenAnims.clear();
       Audio.stopMusic();
       this.dom.resultsOverlay.classList.add('hidden');
@@ -1813,7 +1831,7 @@
       this._moveEpoch = 0;
       this._lastTickSec = -1;
       this._lastTurnCueKey = '';
-      this.dom.btnRollDice.classList.remove('rolling');
+      this._syncActiveDiceRollingUi(false, null);
       this.tokenAnims.clear();
       this.particles = [];
 
@@ -2017,11 +2035,10 @@
         this._diceTimer = null;
       }
       this.isRolling = false;
-      this.dom.btnRollDice.classList.remove('rolling');
       if (this.state.dice) {
         this.diceAnimVal = this.state.dice;
-        this.dom.diceFace.setAttribute('data-val', String(this.state.dice));
       }
+      this._syncActiveDiceRollingUi(false, this.state.dice);
       const res = Core.applyMove(this.state, seatIdx, tokenIdx);
       if (!res.ok) return;
 
@@ -2050,12 +2067,11 @@
         this._diceTimer = null;
       }
       this.isRolling = false;
-      this.dom.btnRollDice.classList.remove('rolling');
       this.state = msg.state;
       if (this.state && this.state.dice) {
         this.diceAnimVal = this.state.dice;
-        this.dom.diceFace.setAttribute('data-val', String(this.state.dice));
       }
+      this._syncActiveDiceRollingUi(false, this.state ? this.state.dice : null);
       this._playMoveAnimationAndAdvance(msg);
     }
 
@@ -2065,7 +2081,7 @@
         this._diceTimer = null;
       }
       this.isRolling = true;
-      this.dom.btnRollDice.classList.add('rolling');
+      this._syncActiveDiceRollingUi(true, null);
       Audio.play('dice');
       let ticks = 0;
       this._diceTimer = global.setInterval(() => {
@@ -2073,19 +2089,18 @@
           global.clearInterval(this._diceTimer);
           this._diceTimer = null;
           this.isRolling = false;
-          this.dom.btnRollDice.classList.remove('rolling');
+          this._syncActiveDiceRollingUi(false, null);
           return;
         }
         this.diceAnimVal = 1 + Math.floor(Math.random() * 6);
-        this.dom.diceFace.setAttribute('data-val', String(this.diceAnimVal));
+        this._syncActiveDiceRollingUi(true, this.diceAnimVal);
         ticks++;
         if (ticks >= 4) {
           global.clearInterval(this._diceTimer);
           this._diceTimer = null;
           this.isRolling = false;
-          this.dom.btnRollDice.classList.remove('rolling');
           this.diceAnimVal = finalVal;
-          this.dom.diceFace.setAttribute('data-val', String(finalVal));
+          this._syncActiveDiceRollingUi(false, finalVal);
           this._lastRollReqAt = 0;
           this._lastMoveReqAt = 0;
           this._onMatchStateRefreshed();
@@ -2275,13 +2290,6 @@
       const myTurn = this._isMyTurn();
       document.documentElement.style.setProperty('--turn-color', cfg.color);
 
-      const canRoll = myTurn && this.state.phase === 'ROLL' && !this.isRolling && this.tokenAnims.size === 0;
-      this.dom.btnRollDice.disabled = !canRoll;
-      this.dom.btnRollDice.classList.toggle('can-roll', canRoll);
-      this.dom.btnRollDice.style.borderColor = canRoll ? '#fef08a' : cfg.light;
-      this.dom.rollPromptTag.classList.toggle('hidden', !canRoll);
-      this.dom.diceFace.setAttribute('data-val', String(this.state.dice || this.diceAnimVal || 6));
-
       const hasYardUnlock =
         myTurn &&
         this.state.phase === 'MOVE' &&
@@ -2293,7 +2301,7 @@
           ? 'Match Complete!'
           : myTurn
             ? this.state.phase === 'ROLL'
-              ? 'YOUR TURN — Tap Center Dice (or Space)!'
+              ? 'YOUR TURN — Tap your Dice (or Space)!'
               : hasYardUnlock
                 ? 'ROLLED 6 — Tap a glowing token in Yard to unlock (or Space / 1–4)!'
                 : 'YOUR TURN — Tap glowing token (or Space / 1–4)!'
@@ -2373,11 +2381,6 @@
       this.dom.canvas.style.height = `${size}px`;
       this.dom.canvas.width = Math.round(size * this._dpr);
       this.dom.canvas.height = Math.round(size * this._dpr);
-
-      const meta = this._getMeta();
-      const mult = meta.boardType === 'classic4' ? 0.088 : 0.102;
-      const hubPx = Math.max(32, Math.round(size * mult));
-      document.documentElement.style.setProperty('--hub-dice-px', `${hubPx}px`);
     }
 
     _getTokenVisualGridPos(seatIdx, tokenIdx, nowTs) {
@@ -2440,12 +2443,12 @@
 
       const myIndex = coOccupants.indexOf(`${seatIdx}_${tokenIdx}`);
       const offsets = [
-        [-0.18, -0.16],
-        [0.18, -0.16],
-        [-0.18, 0.18],
-        [0.18, 0.18],
-        [0, -0.22],
-        [0, 0.22],
+        [-0.21, -0.18],
+        [0.21, -0.18],
+        [-0.21, 0.20],
+        [0.21, 0.20],
+        [0, -0.24],
+        [0, 0.24],
       ];
       const off = offsets[myIndex % offsets.length];
       return { gx: base[0] + off[0], gy: base[1] + off[1], lift: 0 };
@@ -2462,8 +2465,8 @@
       const seat = this.state.seats[this.state.turnSeat];
       const legal = Core.getLegalMoves(this.state, seat.idx, this.state.dice);
       const meta = this._getMeta();
-      const scaleMult = meta.maxSeats <= 4 ? 1 : meta.maxSeats <= 6 ? 0.88 : 0.74;
-      const headOffset = 0.26 * scaleMult;
+      const scaleMult = meta.maxSeats <= 4 ? 1 : meta.maxSeats <= 6 ? 0.92 : 0.80;
+      const headOffset = 0.36 * scaleMult;
       const now = performance.now();
       let bestToken = null;
       let bestDist = ev.pointerType === 'touch' || ev.pointerType === 'pen' ? 1.24 : 0.94;
@@ -2505,18 +2508,6 @@
     _onCanvasClick(ev) {
       if (!ev || ev.isPrimary === false) return;
       if ((ev.pointerType === 'mouse' || ev.type === 'click') && ev.button !== 0) return;
-
-      if (this._isMyTurn() && this.state && this.state.phase === 'ROLL' && !this.isRolling && this.tokenAnims.size === 0) {
-        const rect = this.dom.canvas.getBoundingClientRect();
-        if (rect.width && rect.height) {
-          const gx = ((ev.clientX - rect.left) / rect.width) * BOARD_CELLS;
-          const gy = ((ev.clientY - rect.top) / rect.height) * BOARD_CELLS;
-          if (Math.hypot(gx - 7.5, gy - 7.5) <= 1.55) {
-            this.requestRoll();
-            return;
-          }
-        }
-      }
 
       const bestToken = this._pickCanvasLegalToken(ev);
       if (bestToken !== null) {
@@ -2586,7 +2577,7 @@
         const isMyMove = this._isMyTurn() && this.state.phase === 'MOVE' && !this.isRolling;
         const legalMoves = isMyMove ? Core.getLegalMoves(this.state, this.state.turnSeat, this.state.dice) : [];
         const legalIds = new Set(legalMoves.map((m) => `${this.state.turnSeat}_${m.tokenIdx}`));
-        const scaleMult = meta.maxSeats <= 4 ? 1 : meta.maxSeats <= 6 ? 0.88 : 0.74;
+        const scaleMult = meta.maxSeats <= 4 ? 1 : meta.maxSeats <= 6 ? 0.92 : 0.80;
 
         if (isMyMove && legalMoves.length > 0) {
           const activeSeat = this.state.seats[this.state.turnSeat];
@@ -2653,7 +2644,7 @@
           const cx = vis.gx * cell;
           const cy = vis.gy * cell;
           const hovered = movable && this._hoverTokenIdx === token.idx;
-          const baseScale = (token.progress === meta.finishProg ? 0.72 : 1.0) * scaleMult;
+          const baseScale = (token.progress === meta.finishProg ? 0.78 : 1.0) * scaleMult;
           this._drawPinToken(ctx, cx, cy, cell, baseScale, cfg, vis.lift, movable, hovered, seat.team, nowTs);
         }
       }
@@ -2670,63 +2661,146 @@
     }
 
     _drawPinToken(ctx, cx, cy, cell, scale, cfg, lift, movable, hovered, team, nowTs) {
-      const r = cell * 0.275 * scale * (1 + lift * 0.12 + (hovered ? 0.08 : 0));
-      const tipY = cy + r * 0.26 - lift * cell * 0.22;
-      const headY = tipY - r * 1.18;
+      const r = cell * 0.39 * scale * (1 + lift * 0.14 + (hovered ? 0.08 : 0));
+      const tipY = cy + r * 0.28 - lift * cell * 0.24;
+      const headY = tipY - r * 1.10;
 
       if (movable) {
         const pulse = 0.5 + 0.5 * Math.sin(nowTs * 0.0085);
         ctx.strokeStyle = hovered ? '#ffffff' : '#fde047';
-        ctx.lineWidth = Math.max(2.2, cell * 0.065);
+        ctx.lineWidth = Math.max(2.6, cell * 0.075);
         ctx.beginPath();
-        ctx.arc(cx, cy - lift * cell * 0.16, r * (1.3 + pulse * 0.22), 0, Math.PI * 2);
+        ctx.arc(cx, cy - lift * cell * 0.16, r * (1.26 + pulse * 0.18), 0, Math.PI * 2);
         ctx.stroke();
       }
 
       // Ground contact shadow
-      ctx.fillStyle = 'rgba(2, 6, 23, 0.36)';
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.44)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + r * 0.32, r * 0.85, r * 0.38, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy + r * 0.32, r * 0.90, r * 0.40, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // White Ludo King teardrop pin body
+      // Rich full-color teardrop pawn body (saturated player color, no white outer body)
       ctx.save();
-      ctx.fillStyle = '#ffffff';
+      const bodyGrad = ctx.createRadialGradient(
+        cx - r * 0.28,
+        headY - r * 0.32,
+        r * 0.08,
+        cx,
+        (headY + tipY) * 0.52,
+        r * 1.48
+      );
+      bodyGrad.addColorStop(0, cfg.light);
+      bodyGrad.addColorStop(0.18, cfg.color);
+      bodyGrad.addColorStop(1, cfg.dark);
+      ctx.fillStyle = bodyGrad;
       ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = Math.max(1.2, r * 0.13);
+      ctx.lineWidth = Math.max(1.5, r * 0.13);
       ctx.beginPath();
       ctx.moveTo(cx, tipY);
-      ctx.bezierCurveTo(cx - r * 1.12, tipY - r * 0.62, cx - r * 1.06, headY - r * 0.86, cx, headY - r * 0.96);
-      ctx.bezierCurveTo(cx + r * 1.06, headY - r * 0.86, cx + r * 1.12, tipY - r * 0.62, cx, tipY);
+      ctx.bezierCurveTo(cx - r * 1.15, tipY - r * 0.62, cx - r * 1.08, headY - r * 0.88, cx, headY - r * 0.98);
+      ctx.bezierCurveTo(cx + r * 1.08, headY - r * 0.88, cx + r * 1.15, tipY - r * 0.62, cx, tipY);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Inner colored glossy dome
-      const coreR = r * 0.58;
-      const grad = ctx.createRadialGradient(cx - coreR * 0.28, headY - coreR * 0.3, coreR * 0.08, cx, headY, coreR);
-      grad.addColorStop(0, cfg.light);
-      grad.addColorStop(0.32, cfg.color);
-      grad.addColorStop(1, cfg.dark);
-      ctx.fillStyle = grad;
+      // Delicate collar bevel + saturated inner crown dome
+      const coreR = r * 0.64;
+      ctx.fillStyle = cfg.color;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+      ctx.lineWidth = Math.max(0.9, r * 0.065);
       ctx.beginPath();
       ctx.arc(cx, headY, coreR, 0, Math.PI * 2);
       ctx.fill();
-      ctx.lineWidth = Math.max(1, r * 0.08);
-      ctx.strokeStyle = cfg.dark;
       ctx.stroke();
 
-      // Specular gleam
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.48)';
+      // Distinct crisp per-color geometric emblem so each color looks unique at any size
+      this._drawColorEmblem(ctx, cfg.key, cx, headY, coreR * 0.56);
+
+      // Subtle glossy gleam
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
       ctx.beginPath();
-      ctx.arc(cx - coreR * 0.28, headY - coreR * 0.28, coreR * 0.24, 0, Math.PI * 2);
+      ctx.arc(cx - coreR * 0.32, headY - coreR * 0.34, coreR * 0.22, 0, Math.PI * 2);
       ctx.fill();
 
       if (this.options.teamMode === 'teams') {
         const teamCols = { A: '#fca5a5', B: '#7dd3fc', C: '#86efac', D: '#d8b4fe' };
         ctx.fillStyle = teamCols[team] || '#ffffff';
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = Math.max(1, r * 0.08);
         ctx.beginPath();
-        ctx.arc(cx, headY + coreR * 0.22, coreR * 0.24, 0, Math.PI * 2);
+        ctx.arc(cx, tipY - r * 0.28, r * 0.22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawColorEmblem(ctx, key, cx, cy, sz) {
+      const darkContrast = key === 'yellow';
+      ctx.save();
+      ctx.fillStyle = darkContrast ? '#713f12' : '#ffffff';
+      ctx.strokeStyle = darkContrast ? '#713f12' : '#ffffff';
+      ctx.lineWidth = Math.max(1.2, sz * 0.28);
+
+      if (key === 'red') {
+        // 4-point Diamond
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - sz);
+        ctx.lineTo(cx + sz * 0.85, cy);
+        ctx.lineTo(cx, cy + sz);
+        ctx.lineTo(cx - sz * 0.85, cy);
+        ctx.closePath();
+        ctx.fill();
+      } else if (key === 'green') {
+        // 5-point Star
+        this._drawStarGlyph(ctx, cx, cy, sz * 1.05, '#ffffff');
+      } else if (key === 'yellow') {
+        // High-contrast Crown Bullseye (prevents Yellow from washing out)
+        ctx.beginPath();
+        ctx.arc(cx, cy, sz * 0.78, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, sz * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (key === 'blue') {
+        // Crisp Shield Triangle
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - sz * 0.92);
+        ctx.lineTo(cx + sz * 0.88, cy + sz * 0.72);
+        ctx.lineTo(cx - sz * 0.88, cy + sz * 0.72);
+        ctx.closePath();
+        ctx.fill();
+      } else if (key === 'orange') {
+        // Bold Hexagon
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const a = (Math.PI / 3) * i - Math.PI / 6;
+          const px = cx + Math.cos(a) * sz * 0.92;
+          const py = cy + Math.sin(a) * sz * 0.92;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+      } else if (key === 'purple') {
+        // Bold Cross / Plus
+        const arm = sz * 0.92;
+        const thick = sz * 0.34;
+        ctx.fillRect(cx - thick * 0.5, cy - arm, thick, arm * 2);
+        ctx.fillRect(cx - arm, cy - thick * 0.5, arm * 2, thick);
+      } else if (key === 'teal') {
+        // Open Halo Ring
+        ctx.beginPath();
+        ctx.arc(cx, cy, sz * 0.72, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Pink / fallback: Dot inside Ring
+        ctx.beginPath();
+        ctx.arc(cx, cy, sz * 0.82, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, sz * 0.32, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -2806,7 +2880,7 @@
           ctx.strokeStyle = cfg.color;
           ctx.lineWidth = Math.max(1.5, cell * 0.06);
           ctx.beginPath();
-          ctx.arc(tx * cell, ty * cell, cell * 0.42, 0, Math.PI * 2);
+          ctx.arc(tx * cell, ty * cell, cell * 0.45, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
@@ -2848,14 +2922,16 @@
         ctx.stroke();
       }
 
-      // Dark octagonal Center Dice Hub Socket
-      ctx.fillStyle = '#070f24';
+      // Clean Golden Ludo Home Finish Medallion (center dice moved to each player's box)
+      ctx.fillStyle = '#0f172a';
       ctx.beginPath();
-      ctx.arc(cMidX, cMidY, cell * 0.68, 0, Math.PI * 2);
+      ctx.arc(cMidX, cMidY, cell * 0.46, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(147, 197, 253, 0.55)';
-      ctx.lineWidth = Math.max(1.4, cell * 0.045);
-      ctx.stroke();
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(cMidX, cMidY, cell * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+      this._drawStarGlyph(ctx, cMidX, cMidY, cell * 0.25, '#92400e');
     }
 
     /**
@@ -3015,7 +3091,7 @@
           ctx.strokeStyle = cfg.color;
           ctx.lineWidth = Math.max(1.2, cell * 0.04);
           ctx.beginPath();
-          ctx.arc(tx * cell, ty * cell, s * 0.30, 0, Math.PI * 2);
+          ctx.arc(tx * cell, ty * cell, s * 0.34, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
@@ -3029,8 +3105,8 @@
         }
       }
 
-      // 4. Central Dark Glossy Polygon Hub Socket for Interactive Dice
-      ctx.fillStyle = '#070f24';
+      // 4. Clean Central Home Crown Medallion (per-player dice boxes sit in each player's corner panel)
+      ctx.fillStyle = '#0b183d';
       ctx.beginPath();
       for (let i = 0; i < meta.maxSeats; i++) {
         const ang = seatsCfg[i].armAngle - Math.PI / meta.maxSeats;
@@ -3041,9 +3117,15 @@
       }
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = 'rgba(147, 197, 253, 0.52)';
+      ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = Math.max(1.8, cell * 0.05);
       ctx.stroke();
+
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(cx, cy, hubR * 0.44, 0, Math.PI * 2);
+      ctx.fill();
+      this._drawStarGlyph(ctx, cx, cy, hubR * 0.30, '#92400e');
     }
 
     _drawArrowGlyph(ctx, cx, cy, angle, size, color, strokeColor = null) {
@@ -3098,13 +3180,11 @@
     }
 
     getDiagnostics() {
-      const followers = {};
-      for (const [sIdx, el] of this._followerEls.entries()) {
-        followers[sIdx] = {
-          visible: el.style.display !== 'none',
-          transform: el.style.transform,
-          iframeCount: el.querySelectorAll('iframe').length,
-        };
+      const activeDiceSeats = [];
+      for (const [sIdx, refs] of this._matchCardRefs.entries()) {
+        if (refs.diceBox && refs.diceBox.classList.contains('is-turn-dice')) {
+          activeDiceSeats.push(sIdx);
+        }
       }
       return {
         phase: this.phase,
@@ -3117,7 +3197,9 @@
         teamMode: this.options.teamMode,
         canvasCss: { w: this._canvasCssW, h: this._canvasCssH },
         audio: Audio.getState(),
-        overlayFollowers: followers,
+        overlayFollowers: {},
+        activeDiceSeats,
+        tokenFollowersDomCount: this.dom.overlayLayer ? this.dom.overlayLayer.querySelectorAll('.token-follower-badge').length : 0,
         yardBadgesCount: this._yardBadgeEls.size,
         wingLeftCards: this.dom.wingLeft.querySelectorAll('.lk-card').length,
         wingRightCards: this.dom.wingRight.querySelectorAll('.lk-card').length,

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b183d" />
   <title>Ludo Arena — Free4Talk Multiplayer</title>
   <link rel="icon" type="image/png" href="icon.png" />
-  <link rel="stylesheet" href="style.css?v=12" />
+  <link rel="stylesheet" href="style.css?v=13" />
 </head>
 <body>
   <div id="app" class="ludo-bg">
@@ -37,26 +37,15 @@
       </div>
     </header>
 
-    <!-- Main Ludo King Match Stage: Flanking Player Wings + Hero Centered Board w/ Hub Dice -->
+    <!-- Main Ludo King Match Stage: Flanking Player Boxes w/ Per-Turn Dice + Centered Board -->
     <main id="match-stage" class="match-stage">
       <aside id="wing-left" class="player-wing wing-left" aria-label="Left Side Players"></aside>
 
       <section class="board-wrap" aria-label="Ludo Game Board">
         <div id="board-stage" class="board-stage">
           <canvas id="ludo-canvas" width="720" height="720" aria-label="Ludo Board Canvas"></canvas>
-          <!-- Cached Free4Talk Profile Nameplate & Token-Follower Overlays synced to Canvas coordinates -->
+          <!-- Cached Free4Talk Yard Profile Badges synced to Canvas coordinates -->
           <div id="canvas-profile-overlay" class="canvas-profile-overlay" aria-hidden="true"></div>
-          <!-- Center Hub Interactive 3D Dice (matches Ludo King center socket) -->
-          <div id="center-dice-hub" class="center-dice-hub">
-            <button id="btn-roll-dice" type="button" class="dice-btn" aria-label="Roll Dice">
-              <span id="dice-face" class="dice-face" data-val="6">
-                <span class="pip"></span><span class="pip"></span><span class="pip"></span>
-                <span class="pip"></span><span class="pip"></span><span class="pip"></span>
-                <span class="pip"></span><span class="pip"></span><span class="pip"></span>
-              </span>
-            </button>
-            <span id="roll-prompt-tag" class="roll-prompt-tag hidden">ROLL</span>
-          </div>
         </div>
       </section>
 
@@ -174,10 +163,10 @@
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>
 
-  <script src="audio.js?v=12"></script>
-  <script src="bridge.js?v=12"></script>
-  <script src="ludo-core.js?v=12"></script>
-  <script src="net.js?v=12"></script>
-  <script src="game.js?v=12"></script>
+  <script src="audio.js?v=13"></script>
+  <script src="bridge.js?v=13"></script>
+  <script src="ludo-core.js?v=13"></script>
+  <script src="net.js?v=13"></script>
+  <script src="game.js?v=13"></script>
 </body>
 </html>
