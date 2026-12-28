@@ -1112,7 +1112,7 @@
     _syncOverlayPositions() {
       if (this.phase !== 'playing' || !this.state) return;
       const meta = this._getMeta();
-      const scale = Math.max(0.56, Math.min(1.06, this._canvasCssW / 540));
+      const scale = Math.max(0.42, Math.min(1.06, this._canvasCssW / 540));
 
       for (const seat of this.state.seats) {
         if (seat.type === 'empty') continue;
@@ -1123,8 +1123,8 @@
         if (entry) {
           const badge = entry.badge;
           const pos = this._boardToOverlayCss(cfg.nameAnchor[0], cfg.nameAnchor[1]);
-          const halfW = Math.max(32, (badge.offsetWidth * scale) * 0.5 + 3);
-          const halfH = Math.max(11, (badge.offsetHeight * scale) * 0.5 + 3);
+          const halfW = Math.max(24, (badge.offsetWidth * scale) * 0.5 + 2);
+          const halfH = Math.max(9, (badge.offsetHeight * scale) * 0.5 + 2);
           const clampedX = Math.max(halfW, Math.min(this._canvasCssW - halfW, pos.x));
           const clampedY = Math.max(halfH, Math.min(this._canvasCssH - halfH, pos.y));
           badge.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)})`;
@@ -2384,7 +2384,7 @@
     // ==================== BOARD SIZING, INTERACTION & LUDO KING CANVAS ENGINE ====================
     _resizeBoard() {
       const rect = this.dom.boardWrap.getBoundingClientRect();
-      const size = Math.max(240, Math.floor(Math.min(rect.width, rect.height) - 4));
+      const size = Math.max(168, Math.floor(Math.min(rect.width, rect.height) - 4));
       this._canvasCssW = size;
       this._canvasCssH = size;
       this._dpr = Math.min(2, global.devicePixelRatio || 1);
