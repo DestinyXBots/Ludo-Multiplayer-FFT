@@ -2383,7 +2383,7 @@
     // ==================== BOARD SIZING, INTERACTION & LUDO KING CANVAS ENGINE ====================
     _resizeBoard() {
       const rect = this.dom.boardWrap.getBoundingClientRect();
-      const size = Math.max(168, Math.floor(Math.min(rect.width, rect.height) - 4));
+      const size = Math.max(120, Math.floor(Math.min(rect.width, rect.height) - 4));
       this._canvasCssW = size;
       this._canvasCssH = size;
       this._dpr = Math.min(2, global.devicePixelRatio || 1);

@@ -1109,6 +1109,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -1584,7 +1585,17 @@ body {
     font-size: 8.5px;
     padding: 1px 4px;
   }
-  .seat-grid {
+  .seat-grid,
+  .seat-grid.seats-wide,
+  .seat-grid.seats-oct {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .seat-grid,
+  .seat-grid.seats-wide,
+  .seat-grid.seats-oct {
     grid-template-columns: 1fr;
   }
 }
@@ -1840,6 +1851,49 @@ body {
     height: 36px;
     padding: 0 20px;
     font-size: 13px;
+  }
+}
+
+/* Ultra-narrow Free4Talk Android embed with right sidebar (e.g. 305x410, 310x420, 340x430) */
+@media (max-width: 355px) and (max-height: 520px) and (orientation: portrait) {
+  .match-stage {
+    flex-direction: column;
+  }
+  .board-wrap {
+    flex: 1 1 0;
+    width: 100%;
+    height: auto;
+  }
+  .player-wing,
+  .player-wing.wing-2col,
+  .player-wing.wing-3plus {
+    --dice-px: 20px;
+    flex: 0 0 auto;
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    justify-content: center;
+    gap: 3px;
+  }
+  .lk-card,
+  .wing-2col .lk-card,
+  .wing-3plus .lk-card {
+    flex: 0 1 68px;
+    width: 68px;
+    min-width: 0;
+  }
+  .lk-card-main,
+  .wing-right .lk-card-main {
+    flex-direction: row;
+    gap: 2px;
+  }
+  .lk-dice-box,
+  .wing-2col .lk-dice-box,
+  .wing-3plus .lk-dice-box {
+    width: 24px;
+    height: 34px;
+    flex: 0 0 24px;
   }
 }
 
