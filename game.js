@@ -81,11 +81,13 @@
       this._lastLobbySeatsSig = '';
       this._lastMatchCardsSig = '';
       this._lastOverlaySig = '';
+      this._lastHitSig = '';
 
       this._peerChipEls = new Map();
       this._lobbyCardRefs = new Map();
       this._matchCardRefs = new Map();
       this._yardBadgeEls = new Map();
+      this._hitBtnEls = new Map();
       this._pickerRowCache = new Map();
       this._pickerInitDone = false;
       this._pickerBodyEl = null;
@@ -99,6 +101,9 @@
 
       this._botTimer = null;
       this._diceTimer = null;
+      this._diceSafetyTimer = null;
+      this._finishRollAnim = null;
+      this._rollAnimStartedAt = 0;
       this._moveTimers = new Set();
       this._toastTimer = null;
       this._rafId = null;
@@ -156,6 +161,7 @@
         canvas: document.getElementById('ludo-canvas'),
         ctx: document.getElementById('ludo-canvas').getContext('2d', { alpha: true }),
         overlayLayer: document.getElementById('canvas-profile-overlay'),
+        hitOverlay: document.getElementById('canvas-hit-overlay'),
 
         lobbyOverlay: document.getElementById('lobby-overlay'),
         lobbyScrollBody: document.querySelector('.lobby-scroll-body'),
@@ -277,6 +283,29 @@
 
       Net.on('status', (st) => this._updateNetworkUi(st));
       Net.on('players', ({ players }) => this._onPlayersUpdated(players));
+      Net.on('clientIdChange', ({ prevClientId, clientId }) => {
+        if (!prevClientId || !clientId || prevClientId === clientId) return;
+        for (const s of this.seatAssignments) {
+          if (s.type === 'human' && s.playerId === prevClientId) {
+            s.playerId = clientId;
+          }
+        }
+        if (this.state && Array.isArray(this.state.seats)) {
+          for (const s of this.state.seats) {
+            if (s.type === 'human' && s.playerId === prevClientId) {
+              s.playerId = clientId;
+            }
+          }
+        }
+        this._lastLobbySeatsSig = '';
+        this._lastMatchCardsSig = '';
+        this._lastOverlaySig = '';
+        if (this.phase === 'lobby') {
+          this._renderLobbySeats();
+        } else if (this.phase === 'playing' && this.state) {
+          this._onMatchStateRefreshed();
+        }
+      });
       Net.on('hostChange', ({ isHost }) => {
         this._syncHostPermissionsUi();
         if (this.phase === 'lobby') {
@@ -558,7 +587,14 @@
         if (this.phase !== 'playing' || !this.state || this.state.phase === 'GAMEOVER') return;
 
         const targetBtn = e.target && e.target.closest ? e.target.closest('button') : null;
-        if (targetBtn && !targetBtn.classList.contains('dice-btn') && targetBtn.offsetParent !== null) return;
+        if (
+          targetBtn &&
+          !targetBtn.classList.contains('dice-btn') &&
+          !targetBtn.classList.contains('token-hit-btn') &&
+          targetBtn.offsetParent !== null
+        ) {
+          return;
+        }
 
         if (e.code === 'Space' || e.code === 'Enter') {
           e.preventDefault();
@@ -566,6 +602,13 @@
           if (this.state.phase === 'ROLL') {
             this.requestRoll();
           } else if (this.state.phase === 'MOVE') {
+            if (targetBtn && targetBtn.classList.contains('token-hit-btn')) {
+              const idx = Number(targetBtn.dataset.tokenIdx);
+              if (Number.isInteger(idx)) {
+                this.requestTokenMove(idx);
+                return;
+              }
+            }
             const legal = Core.getLegalMoves(this.state, this.state.turnSeat, this.state.dice);
             if (!legal.length) return;
             const chosen = Core.chooseBotMove(this.state, this.state.turnSeat, this.state.dice);
@@ -1116,7 +1159,8 @@
       }
     }
 
-    _syncOverlayPositions() {
+    _syncOverlayPositions(nowTs = performance.now()) {
+      this._syncTokenHitPositions(nowTs);
       if (this.phase !== 'playing' || !this.state || this._yardBadgeEls.size === 0) return;
       const meta = this._getMeta();
       const scale = Math.max(0.42, Math.min(1.06, this._canvasCssW / 540));
@@ -1147,6 +1191,103 @@
         }
       }
       this._overlayMeasuredCanvasW = this._canvasCssW;
+    }
+
+    _syncTokenHitButtons() {
+      const layer = this.dom.hitOverlay;
+      if (!layer) return;
+
+      const canPick =
+        this.phase === 'playing' &&
+        this._isMyTurn() &&
+        this.state &&
+        this.state.phase === 'MOVE' &&
+        !this.isRolling;
+
+      const seat = canPick ? this.state.seats[this.state.turnSeat] : null;
+      const legal = canPick && seat ? Core.getLegalMoves(this.state, seat.idx, this.state.dice) : [];
+      const meta = this._getMeta();
+      layer.classList.toggle('board-dense', meta.maxSeats > 4);
+
+      const sig =
+        canPick && legal.length > 0
+          ? `${meta.boardType}|${seat.idx}|${this.state.dice}|${legal.map((m) => `${m.tokenIdx}:${m.from}`).join(',')}`
+          : 'none';
+
+      if (this._lastHitSig !== sig) {
+        this._lastHitSig = sig;
+        layer.innerHTML = '';
+        this._hitBtnEls.clear();
+
+        if (canPick && legal.length > 0) {
+          const cfg = meta.seatsCfg[seat.idx] || meta.seatsCfg[0];
+          const frag = document.createDocumentFragment();
+          for (const m of legal) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = m.from === -1 ? 'token-hit-btn is-unlock' : 'token-hit-btn';
+            btn.dataset.tokenIdx = String(m.tokenIdx);
+            const actionVerb = m.from === -1 ? 'Unlock' : 'Move';
+            btn.setAttribute('aria-label', `${actionVerb} ${cfg.label} token ${m.tokenIdx + 1}`);
+            btn.title = `${actionVerb} token ${m.tokenIdx + 1}`;
+
+            const triggerMove = (ev) => {
+              if (!this._shouldTriggerPointerEvent(ev, '_lastCanvasPointerDownAt', 700)) return;
+              if (ev.type === 'pointerdown') {
+                ev.preventDefault();
+              } else if (ev.currentTarget && ev.detail > 0) {
+                ev.currentTarget.blur();
+              }
+              this._hoverTokenIdx = null;
+              this._canvasDirty = true;
+              this.requestTokenMove(m.tokenIdx);
+            };
+            btn.addEventListener('pointerdown', triggerMove);
+            btn.addEventListener('click', triggerMove);
+            btn.addEventListener('pointerenter', () => {
+              if (this._hoverTokenIdx !== m.tokenIdx) {
+                this._hoverTokenIdx = m.tokenIdx;
+                this._canvasDirty = true;
+              }
+            });
+            btn.addEventListener('pointerleave', () => {
+              if (this._hoverTokenIdx === m.tokenIdx) {
+                this._hoverTokenIdx = null;
+                this._canvasDirty = true;
+              }
+            });
+
+            frag.appendChild(btn);
+            this._hitBtnEls.set(m.tokenIdx, { btn, seatIdx: seat.idx, lastLeft: '', lastTop: '' });
+          }
+          layer.appendChild(frag);
+        }
+      }
+
+      if (this._hitBtnEls.size > 0) {
+        this._syncTokenHitPositions(performance.now());
+      }
+    }
+
+    _syncTokenHitPositions(nowTs = performance.now()) {
+      if (this.phase !== 'playing' || !this.state || this._hitBtnEls.size === 0) return;
+      const meta = this._getMeta();
+      const scaleMult = meta.maxSeats <= 4 ? 1 : meta.maxSeats <= 6 ? 0.92 : 0.80;
+      const centerYOffset = 0.16 * scaleMult;
+      for (const [tokenIdx, entry] of this._hitBtnEls.entries()) {
+        const pos = this._getTokenVisualGridPos(entry.seatIdx, tokenIdx, nowTs);
+        const leftPct = `${((pos.gx / BOARD_CELLS) * 100).toFixed(2)}%`;
+        const topPct = `${(((pos.gy - centerYOffset) / BOARD_CELLS) * 100).toFixed(2)}%`;
+        if (entry.lastLeft !== leftPct) {
+          entry.lastLeft = leftPct;
+          entry.btn.style.left = leftPct;
+        }
+        if (entry.lastTop !== topPct) {
+          entry.lastTop = topPct;
+          entry.btn.style.top = topPct;
+        }
+        entry.btn.classList.toggle('is-hovered', this._hoverTokenIdx === tokenIdx);
+      }
     }
 
     // ==================== LOBBY & NETWORK SYNC (CACHED IN-PLACE UPDATES) ====================
@@ -1813,6 +1954,7 @@
     _resetRuntimeFlags() {
       this._lastRollReqAt = 0;
       this._lastMoveReqAt = 0;
+      this._rollAnimStartedAt = 0;
       this._lastDicePointerDownAt = 0;
       this._lastCanvasPointerDownAt = 0;
       this._moveEpoch = 0;
@@ -1842,6 +1984,7 @@
       this.dom.resultsOverlay.classList.add('hidden');
       this.dom.lobbyOverlay.classList.remove('hidden');
       this._rebuildOverlayNodes();
+      this._syncTokenHitButtons();
       this._syncHostPermissionsUi();
       this._renderLobbyPeers(Net.getPlayersArray());
       this._renderLobbySeats();
@@ -1956,6 +2099,11 @@
           this._beginMatch(this.state, this.seatAssignments, this.options);
           if (this.state.phase === 'GAMEOVER') this._showResultsModal();
         } else {
+          this._clearDiceRollAnim();
+          this.isRolling = false;
+          this._moveEpoch++;
+          this.tokenAnims.clear();
+          this._syncActiveDiceRollingUi(false, this.state ? this.state.dice : null);
           this._lastRollReqAt = 0;
           this._lastMoveReqAt = 0;
           this._onMatchStateRefreshed();
@@ -2012,20 +2160,22 @@
       if (Net.isHost || Net.transport === 'solo') {
         this._executeHostRoll(this.state.turnSeat);
       } else {
-        Net.sendPacket({ kind: 'REQ_ROLL', seatIdx: this.state.turnSeat }, Net.ownerId, 'TCP');
+        const targetHostId = Net.ownerId && Net.ownerId !== Net.clientId ? Net.ownerId : null;
+        Net.sendPacket({ kind: 'REQ_ROLL', seatIdx: this.state.turnSeat }, targetHostId, 'TCP');
       }
     }
 
     requestTokenMove(tokenIdx) {
       if (!this._isMyTurn() || this.state.phase !== 'MOVE' || this.isRolling) return;
       const now = performance.now();
-      if (!Net.isHost && Net.transport !== 'solo' && this._lastMoveReqAt && now - this._lastMoveReqAt < 400) return;
+      if (!Net.isHost && Net.transport !== 'solo' && this._lastMoveReqAt && now - this._lastMoveReqAt < 200) return;
       this._lastMoveReqAt = now;
       Audio.unlock();
       if (Net.isHost || Net.transport === 'solo') {
         this._executeHostMove(this.state.turnSeat, tokenIdx);
       } else {
-        Net.sendPacket({ kind: 'REQ_MOVE', seatIdx: this.state.turnSeat, tokenIdx }, Net.ownerId, 'TCP');
+        const targetHostId = Net.ownerId && Net.ownerId !== Net.clientId ? Net.ownerId : null;
+        Net.sendPacket({ kind: 'REQ_MOVE', seatIdx: this.state.turnSeat, tokenIdx }, targetHostId, 'TCP');
       }
     }
 
@@ -2062,10 +2212,7 @@
     _executeHostMove(seatIdx, tokenIdx) {
       if (!this.state || this.state.phase !== 'MOVE' || this.state.turnSeat !== seatIdx) return;
       this._clearBotTimer();
-      if (this._diceTimer) {
-        global.clearInterval(this._diceTimer);
-        this._diceTimer = null;
-      }
+      this._clearDiceRollAnim();
       this.isRolling = false;
       if (this.state.dice) {
         this.diceAnimVal = this.state.dice;
@@ -2094,10 +2241,7 @@
     }
 
     _applyRemoteTokenMove(msg) {
-      if (this._diceTimer) {
-        global.clearInterval(this._diceTimer);
-        this._diceTimer = null;
-      }
+      this._clearDiceRollAnim();
       this.isRolling = false;
       this.state = msg.state;
       if (this.state && this.state.dice) {
@@ -2107,11 +2251,21 @@
       this._playMoveAnimationAndAdvance(msg);
     }
 
-    _animateDiceThenRefresh(finalVal, rollingSeatIdx, onDone) {
+    _clearDiceRollAnim() {
       if (this._diceTimer) {
         global.clearInterval(this._diceTimer);
         this._diceTimer = null;
       }
+      if (this._diceSafetyTimer) {
+        global.clearTimeout(this._diceSafetyTimer);
+        this._diceSafetyTimer = null;
+      }
+      this._finishRollAnim = null;
+      this._rollAnimStartedAt = 0;
+    }
+
+    _animateDiceThenRefresh(finalVal, rollingSeatIdx, onDone) {
+      this._clearDiceRollAnim();
       const rSeat =
         rollingSeatIdx !== null && rollingSeatIdx !== undefined
           ? rollingSeatIdx
@@ -2119,32 +2273,44 @@
             ? this.state.turnSeat
             : -1;
       this.isRolling = true;
+      this._rollAnimStartedAt = performance.now();
       this._syncActiveDiceRollingUi(true, null, rSeat);
       Audio.play('dice');
+
+      let completed = false;
+      const finishRoll = () => {
+        if (completed) return;
+        completed = true;
+        this._clearDiceRollAnim();
+        this.isRolling = false;
+        if (this.phase !== 'playing') {
+          this._syncActiveDiceRollingUi(false, null, null);
+          return;
+        }
+        this.diceAnimVal = finalVal;
+        this._syncActiveDiceRollingUi(false, finalVal, rSeat);
+        this._lastRollReqAt = 0;
+        this._lastMoveReqAt = 0;
+        this._onMatchStateRefreshed();
+        if (onDone) onDone();
+      };
+      this._finishRollAnim = finishRoll;
+
       let ticks = 0;
       this._diceTimer = global.setInterval(() => {
         if (this.phase !== 'playing') {
-          global.clearInterval(this._diceTimer);
-          this._diceTimer = null;
-          this.isRolling = false;
-          this._syncActiveDiceRollingUi(false, null, null);
+          finishRoll();
           return;
         }
         this.diceAnimVal = 1 + Math.floor(Math.random() * 6);
         this._syncActiveDiceRollingUi(true, this.diceAnimVal, rSeat);
         ticks++;
         if (ticks >= 4) {
-          global.clearInterval(this._diceTimer);
-          this._diceTimer = null;
-          this.isRolling = false;
-          this.diceAnimVal = finalVal;
-          this._syncActiveDiceRollingUi(false, finalVal, rSeat);
-          this._lastRollReqAt = 0;
-          this._lastMoveReqAt = 0;
-          this._onMatchStateRefreshed();
-          if (onDone) onDone();
+          finishRoll();
         }
-      }, 55);
+      }, 48);
+
+      this._diceSafetyTimer = global.setTimeout(finishRoll, 240);
     }
 
     _playMoveAnimationAndAdvance(info) {
@@ -2216,10 +2382,7 @@
 
     _clearAllTimers() {
       this._clearBotTimer();
-      if (this._diceTimer) {
-        global.clearInterval(this._diceTimer);
-        this._diceTimer = null;
-      }
+      this._clearDiceRollAnim();
       for (const tid of this._moveTimers) {
         global.clearTimeout(tid);
       }
@@ -2363,6 +2526,7 @@
 
       this._syncMatchPlayerCardsStructure();
       this._rebuildOverlayNodes();
+      this._syncTokenHitButtons();
     }
 
     _showResultsModal() {
@@ -2443,6 +2607,7 @@
         this.dom.canvas.height = targetPx;
       }
       this._canvasDirty = true;
+      this._syncTokenHitPositions(performance.now());
     }
 
     _getTokenVisualGridPos(seatIdx, tokenIdx, nowTs) {
@@ -2516,6 +2681,20 @@
       return { gx: base[0] + off[0], gy: base[1] + off[1], lift: 0 };
     }
 
+    _pointInPolygon(px, py, poly) {
+      if (!Array.isArray(poly) || poly.length < 3) return false;
+      let inside = false;
+      for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+        const xi = poly[i][0];
+        const yi = poly[i][1];
+        const xj = poly[j][0];
+        const yj = poly[j][1];
+        const intersects = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
+        if (intersects) inside = !inside;
+      }
+      return inside;
+    }
+
     _pickCanvasLegalToken(ev) {
       if (!ev || ev.isPrimary === false) return null;
       if (!this._isMyTurn() || !this.state || this.state.phase !== 'MOVE' || this.isRolling) return null;
@@ -2551,18 +2730,50 @@
         }
       }
       if (bestToken === null) {
-        const baseYardRadius = meta.boardType === 'classic4' ? 1.95 : 1.55;
-        let bestYardDist = Math.max(baseYardRadius, (isTouchLike ? 34 : 22) / cellPx);
-        for (const m of legal) {
-          if (m.from !== -1) continue;
-          const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
-          const d = Math.min(
-            Math.hypot(pos.gx - gx, pos.gy - gy),
-            Math.hypot(pos.gx - gx, pos.gy - headOffset - gy)
-          );
-          if (d < bestYardDist) {
-            bestYardDist = d;
-            bestToken = m.tokenIdx;
+        const yardLegal = legal.filter((m) => m.from === -1);
+        if (yardLegal.length > 0) {
+          const baseYardRadius = meta.boardType === 'classic4' ? 1.95 : 1.55;
+          let bestYardDist = Math.max(baseYardRadius, (isTouchLike ? 34 : 22) / cellPx);
+          for (const m of yardLegal) {
+            const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
+            const d = Math.min(
+              Math.hypot(pos.gx - gx, pos.gy - gy),
+              Math.hypot(pos.gx - gx, pos.gy - headOffset - gy)
+            );
+            if (d < bestYardDist) {
+              bestYardDist = d;
+              bestToken = m.tokenIdx;
+            }
+          }
+          if (bestToken === null) {
+            const cfg = meta.seatsCfg[seat.idx];
+            let inMyYard = false;
+            if (cfg) {
+              if (meta.boardType === 'classic4') {
+                const [ox, oy] = cfg.yardOrigin || [0, 0];
+                inMyYard = gx >= ox && gx <= ox + 6 && gy >= oy && gy <= oy + 6;
+              } else {
+                const yardR = meta.boardType === 'hex6' ? 2.55 : 2.15;
+                inMyYard =
+                  (cfg.yardPoly && this._pointInPolygon(gx, gy, cfg.yardPoly)) ||
+                  (cfg.yardCenter && Math.hypot(cfg.yardCenter[0] - gx, cfg.yardCenter[1] - gy) <= yardR) ||
+                  (cfg.nameAnchor && Math.hypot(cfg.nameAnchor[0] - gx, cfg.nameAnchor[1] - gy) <= 1.15);
+              }
+            }
+            if (inMyYard) {
+              let fallbackDist = Infinity;
+              for (const m of yardLegal) {
+                const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
+                const d = Math.min(
+                  Math.hypot(pos.gx - gx, pos.gy - gy),
+                  Math.hypot(pos.gx - gx, pos.gy - headOffset - gy)
+                );
+                if (d < fallbackDist) {
+                  fallbackDist = d;
+                  bestToken = m.tokenIdx;
+                }
+              }
+            }
           }
         }
       }
@@ -2574,6 +2785,7 @@
       if (next !== this._hoverTokenIdx) {
         this._hoverTokenIdx = next;
         this._canvasDirty = true;
+        this._syncTokenHitPositions(performance.now());
       }
       this.dom.canvas.style.cursor = this._hoverTokenIdx !== null ? 'pointer' : 'default';
     }
@@ -2581,6 +2793,18 @@
     _onCanvasClick(ev) {
       if (!ev || ev.isPrimary === false) return;
       if ((ev.pointerType === 'mouse' || ev.type === 'click') && ev.button !== 0) return;
+
+      if (
+        this.isRolling &&
+        this.phase === 'playing' &&
+        this.state &&
+        this.state.phase === 'MOVE' &&
+        this._isMyTurn() &&
+        typeof this._finishRollAnim === 'function' &&
+        performance.now() - (this._rollAnimStartedAt || 0) >= 80
+      ) {
+        this._finishRollAnim();
+      }
 
       const bestToken = this._pickCanvasLegalToken(ev);
       if (bestToken !== null) {
@@ -3290,6 +3514,7 @@
         overlayFollowers: {},
         activeDiceSeats,
         tokenFollowersDomCount: this.dom.overlayLayer ? this.dom.overlayLayer.querySelectorAll('.token-follower-badge').length : 0,
+        tokenHitBtnsCount: this._hitBtnEls.size,
         yardBadgesCount: this._yardBadgeEls.size,
         wingLeftCards: this.dom.wingLeft.querySelectorAll('.lk-card').length,
         wingRightCards: this.dom.wingRight.querySelectorAll('.lk-card').length,

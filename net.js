@@ -120,6 +120,9 @@
           this.isHost = isOwner;
           this.ownerId = ownerId || (isOwner ? this.clientId : this.ownerId);
           this._emitStatus();
+          if (prevClientId !== this.clientId) {
+            this._emit('clientIdChange', { prevClientId, clientId: this.clientId });
+          }
           if (this.transport === 'postmessage' && (prevOwner !== this.ownerId || prevClientId !== this.clientId)) {
             this._emitPlayers();
           }
@@ -281,7 +284,9 @@
     }
 
     _getRecipientIds(targetId = null) {
-      if (targetId && targetId !== 'owner') {
+      if (targetId === 'owner') {
+        if (this.ownerId && this.ownerId !== this.clientId) return [this.ownerId];
+      } else if (targetId) {
         return targetId !== this.clientId ? [targetId] : [];
       }
       const list = [];
@@ -372,6 +377,7 @@
           if (mtype === 'JOINED') {
             settled = true;
             global.clearTimeout(timer);
+            const prevClientId = this.clientId;
             this.transport = 'ws';
             this.connected = true;
             this.roomCode = data.room;
@@ -380,6 +386,9 @@
             this.isHost = Boolean(data.isOwner);
             this._applyWsPlayers(data.players || []);
             this._emitStatus();
+            if (prevClientId && prevClientId !== this.clientId) {
+              this._emit('clientIdChange', { prevClientId, clientId: this.clientId });
+            }
             this._emitPlayers();
 
             if (this._pingTimer) global.clearInterval(this._pingTimer);
