@@ -535,12 +535,17 @@
       };
     }
 
-    // Only rolling a 6 grants an extra dice roll; non-6 rolls (e.g. 2, 4) always pass the turn.
-    const bonusRoll = !seatDone && dice === 6;
+    // Standard Ludo bonus roll: rolling a 6, capturing/eliminating an opponent, or reaching Home grants another roll (unless seat just finished).
+    const bonusRoll = !seatDone && (dice === 6 || captured.length > 0 || move.to === meta.finishProg);
     if (bonusRoll) {
       state.phase = 'ROLL';
       state.turnNumber++;
-      state.lastActionText = `${meta.seatsCfg[seatIdx].label} rolled 6! Roll again!`;
+      state.lastActionText =
+        captured.length > 0
+          ? `${meta.seatsCfg[seatIdx].label} eliminated an opponent! Bonus roll!`
+          : move.to === meta.finishProg
+            ? `${meta.seatsCfg[seatIdx].label} reached Home! Bonus roll!`
+            : `${meta.seatsCfg[seatIdx].label} rolled 6! Roll again!`;
     } else {
       state.consecutiveSixes = 0;
       const nextSeat = findNextActiveSeat(state.seats, seatIdx, meta.finishProg);

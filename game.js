@@ -2130,9 +2130,15 @@
       }
 
       if (msg.kind === 'DICE_ROLL' && msg.state && !Net.isHost) {
+        this._flushFinishedTokenAnims(0, true);
         this.state = msg.state;
+        this._lastRollReqAt = 0;
+        this._lastMoveReqAt = 0;
         const rSeat = typeof msg.seatIdx === 'number' ? msg.seatIdx : msg.state.turnSeat;
         this._animateDiceThenRefresh(msg.dice, rSeat, () => {
+          if (msg.outcome === 'triple_six') {
+            this.showToast('Three 6s — turn forfeited!');
+          }
           this._playTurnSignIfNeeded();
         });
         return;
@@ -2151,7 +2157,23 @@
       return Net.transport === 'solo' ? seat.playerId === Net.clientId || seat.idx === 0 : seat.playerId === Net.clientId;
     }
 
+    _flushFinishedTokenAnims(minElapsedMs = 0, forceAll = false) {
+      if (this.tokenAnims.size === 0) return;
+      const now = performance.now();
+      const ready = [];
+      for (const anim of this.tokenAnims.values()) {
+        const elapsed = now - anim.startTs;
+        if (forceAll || elapsed >= anim.durationMs || (minElapsedMs > 0 && elapsed >= minElapsedMs)) {
+          if (typeof anim.onFinish === 'function') ready.push(anim.onFinish);
+        }
+      }
+      for (const fn of ready) fn();
+    }
+
     requestRoll() {
+      if (this.tokenAnims.size > 0 && this._isMyTurn() && this.state && this.state.phase === 'ROLL') {
+        this._flushFinishedTokenAnims(120);
+      }
       if (!this._isMyTurn() || this.state.phase !== 'ROLL' || this.isRolling || this.tokenAnims.size > 0) return;
       const now = performance.now();
       if (!Net.isHost && Net.transport !== 'solo' && this._lastRollReqAt && now - this._lastRollReqAt < 650) return;
@@ -2187,10 +2209,13 @@
       if (!res.ok) return;
 
       if (Net.transport !== 'solo') {
-        Net.sendPacket({ kind: 'DICE_ROLL', dice, seatIdx, state: this.state });
+        Net.sendPacket({ kind: 'DICE_ROLL', dice, seatIdx, outcome: res.outcome, state: this.state });
       }
       this._animateDiceThenRefresh(dice, seatIdx, () => {
         if (!this.state) return;
+        if (res.outcome === 'triple_six') {
+          this.showToast('Three 6s — turn forfeited!');
+        }
         this._playTurnSignIfNeeded();
         if (this.state.phase === 'MOVE') {
           const seat = this.state.seats[seatIdx];
@@ -2213,7 +2238,10 @@
       if (!this.state || this.state.phase !== 'MOVE' || this.state.turnSeat !== seatIdx) return;
       this._clearBotTimer();
       this._clearDiceRollAnim();
+      this._flushFinishedTokenAnims(0, true);
       this.isRolling = false;
+      this._lastRollReqAt = 0;
+      this._lastMoveReqAt = 0;
       if (this.state.dice) {
         this.diceAnimVal = this.state.dice;
       }
@@ -2242,7 +2270,10 @@
 
     _applyRemoteTokenMove(msg) {
       this._clearDiceRollAnim();
+      this._flushFinishedTokenAnims(0, true);
       this.isRolling = false;
+      this._lastRollReqAt = 0;
+      this._lastMoveReqAt = 0;
       this.state = msg.state;
       if (this.state && this.state.dice) {
         this.diceAnimVal = this.state.dice;
@@ -2318,22 +2349,17 @@
       const durationMs = info.fromProg < 0 ? 280 : Math.min(720, steps * 95);
       const animKey = `${info.seatIdx}_${info.tokenIdx}`;
       const epoch = ++this._moveEpoch;
-      this.tokenAnims.set(animKey, {
-        fromProg: info.fromProg,
-        toProg: info.toProg,
-        startTs: performance.now(),
-        durationMs,
-      });
-      this._onMatchStateRefreshed();
+      let finished = false;
+      let tid = null;
 
-      if (info.fromProg < 0) {
-        Audio.play('unlock');
-      } else {
-        Audio.playHopSequence(steps, durationMs);
-      }
-
-      const tid = global.setTimeout(() => {
-        this._moveTimers.delete(tid);
+      const finishMove = () => {
+        if (finished) return;
+        finished = true;
+        if (tid !== null) {
+          global.clearTimeout(tid);
+          this._moveTimers.delete(tid);
+          tid = null;
+        }
         this.tokenAnims.delete(animKey);
         if (this.phase !== 'playing' || !this.state) return;
 
@@ -2355,6 +2381,7 @@
         if (epoch !== this._moveEpoch || this.isRolling) {
           this._syncMatchPlayerCardsStructure();
           this._rebuildOverlayNodes();
+          this._syncTokenHitButtons();
           return;
         }
 
@@ -2369,7 +2396,24 @@
           this._resetTurnDeadline();
           this._maybeScheduleTurnAutomation();
         }
-      }, durationMs + 30);
+      };
+
+      this.tokenAnims.set(animKey, {
+        fromProg: info.fromProg,
+        toProg: info.toProg,
+        startTs: performance.now(),
+        durationMs,
+        onFinish: finishMove,
+      });
+      this._onMatchStateRefreshed();
+
+      if (info.fromProg < 0) {
+        Audio.play('unlock');
+      } else {
+        Audio.playHopSequence(steps, durationMs);
+      }
+
+      tid = global.setTimeout(finishMove, durationMs + 30);
       this._moveTimers.add(tid);
     }
 
@@ -2716,64 +2760,71 @@
         ev.pointerType === 'pen' ||
         (isCoarseDefault && ev.pointerType !== 'mouse');
       const now = performance.now();
-      let bestToken = null;
-      let bestDist = Math.max(isTouchLike ? 1.24 : 0.94, (isTouchLike ? 28 : 16) / cellPx);
-
-      for (const m of legal) {
+      const legalDist = (m) => {
         const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
-        const dTip = Math.hypot(pos.gx - gx, pos.gy - gy);
-        const dHead = Math.hypot(pos.gx - gx, pos.gy - headOffset - gy);
-        const d = Math.min(dTip, dHead);
-        if (d < bestDist) {
-          bestDist = d;
+        return Math.min(
+          Math.hypot(pos.gx - gx, pos.gy - gy),
+          Math.hypot(pos.gx - gx, pos.gy - headOffset - gy)
+        );
+      };
+
+      // 1. Direct tap/click hit on any legal token takes highest priority.
+      let bestToken = null;
+      let closeDist = Math.max(isTouchLike ? 0.68 : 0.56, (isTouchLike ? 18 : 11) / cellPx);
+      for (const m of legal) {
+        const d = legalDist(m);
+        if (d < closeDist) {
+          closeDist = d;
           bestToken = m.tokenIdx;
         }
       }
-      if (bestToken === null) {
-        const yardLegal = legal.filter((m) => m.from === -1);
-        if (yardLegal.length > 0) {
-          const baseYardRadius = meta.boardType === 'classic4' ? 1.95 : 1.55;
-          let bestYardDist = Math.max(baseYardRadius, (isTouchLike ? 34 : 22) / cellPx);
+
+      // 2. If user tapped inside their own colored Yard (not touching a track token), prefer unlocking a locked Yard token.
+      const yardLegal = legal.filter((m) => m.from === -1);
+      if (bestToken === null && yardLegal.length > 0) {
+        const cfg = meta.seatsCfg[seat.idx];
+        let inMyYard = false;
+        if (cfg) {
+          if (meta.boardType === 'classic4') {
+            const [ox, oy] = cfg.yardOrigin || [0, 0];
+            inMyYard = gx >= ox && gx <= ox + 6 && gy >= oy && gy <= oy + 6;
+          } else {
+            inMyYard =
+              (cfg.yardPoly && this._pointInPolygon(gx, gy, cfg.yardPoly)) ||
+              (cfg.nameAnchor && Math.hypot(cfg.nameAnchor[0] - gx, cfg.nameAnchor[1] - gy) <= 1.05);
+          }
+        }
+        if (inMyYard) {
+          let fallbackDist = Infinity;
           for (const m of yardLegal) {
-            const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
-            const d = Math.min(
-              Math.hypot(pos.gx - gx, pos.gy - gy),
-              Math.hypot(pos.gx - gx, pos.gy - headOffset - gy)
-            );
-            if (d < bestYardDist) {
-              bestYardDist = d;
+            const d = legalDist(m);
+            if (d < fallbackDist) {
+              fallbackDist = d;
               bestToken = m.tokenIdx;
             }
           }
-          if (bestToken === null) {
-            const cfg = meta.seatsCfg[seat.idx];
-            let inMyYard = false;
-            if (cfg) {
-              if (meta.boardType === 'classic4') {
-                const [ox, oy] = cfg.yardOrigin || [0, 0];
-                inMyYard = gx >= ox && gx <= ox + 6 && gy >= oy && gy <= oy + 6;
-              } else {
-                const yardR = meta.boardType === 'hex6' ? 2.55 : 2.15;
-                inMyYard =
-                  (cfg.yardPoly && this._pointInPolygon(gx, gy, cfg.yardPoly)) ||
-                  (cfg.yardCenter && Math.hypot(cfg.yardCenter[0] - gx, cfg.yardCenter[1] - gy) <= yardR) ||
-                  (cfg.nameAnchor && Math.hypot(cfg.nameAnchor[0] - gx, cfg.nameAnchor[1] - gy) <= 1.15);
-              }
-            }
-            if (inMyYard) {
-              let fallbackDist = Infinity;
-              for (const m of yardLegal) {
-                const pos = this._getTokenVisualGridPos(seat.idx, m.tokenIdx, now);
-                const d = Math.min(
-                  Math.hypot(pos.gx - gx, pos.gy - gy),
-                  Math.hypot(pos.gx - gx, pos.gy - headOffset - gy)
-                );
-                if (d < fallbackDist) {
-                  fallbackDist = d;
-                  bestToken = m.tokenIdx;
-                }
-              }
-            }
+        }
+      }
+
+      // 3. Generous near-miss radial fallback across all legal tokens, then Yard radius.
+      if (bestToken === null) {
+        let bestDist = Math.max(isTouchLike ? 1.24 : 0.94, (isTouchLike ? 28 : 16) / cellPx);
+        for (const m of legal) {
+          const d = legalDist(m);
+          if (d < bestDist) {
+            bestDist = d;
+            bestToken = m.tokenIdx;
+          }
+        }
+      }
+      if (bestToken === null && yardLegal.length > 0) {
+        const baseYardRadius = meta.boardType === 'classic4' ? 1.95 : 1.55;
+        let bestYardDist = Math.max(baseYardRadius, (isTouchLike ? 34 : 22) / cellPx);
+        for (const m of yardLegal) {
+          const d = legalDist(m);
+          if (d < bestYardDist) {
+            bestYardDist = d;
+            bestToken = m.tokenIdx;
           }
         }
       }
@@ -2800,8 +2851,7 @@
         this.state &&
         this.state.phase === 'MOVE' &&
         this._isMyTurn() &&
-        typeof this._finishRollAnim === 'function' &&
-        performance.now() - (this._rollAnimStartedAt || 0) >= 80
+        typeof this._finishRollAnim === 'function'
       ) {
         this._finishRollAnim();
       }
@@ -2846,6 +2896,7 @@
         }
 
         if (this.phase === 'playing') {
+          this._flushFinishedTokenAnims(0);
           this._checkTurnTimerTimeout();
           this._syncOverlayPositions(nowTs);
         }

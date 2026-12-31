@@ -118,7 +118,7 @@
             }
           }
           this.isHost = isOwner;
-          this.ownerId = ownerId || (isOwner ? this.clientId : this.ownerId);
+          this.ownerId = ownerId || (isOwner ? this.clientId : this.ownerId === prevClientId ? null : this.ownerId);
           this._emitStatus();
           if (prevClientId !== this.clientId) {
             this._emit('clientIdChange', { prevClientId, clientId: this.clientId });
