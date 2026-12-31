@@ -217,18 +217,19 @@
     }
 
     /** Deduplicates synthetic click events that follow a primary pointerdown on touch/mouse. */
-    _shouldTriggerPointerEvent(ev, tsField, windowMs = 800) {
-      if (!ev || ev.isPrimary === false) return false;
+    _shouldTriggerPointerEvent(ev, tsField, windowMs = 450) {
+      if (!ev) return false;
       if (ev.type === 'pointerdown') {
+        if (ev.isPrimary === false) return false;
         if (ev.pointerType === 'mouse' && ev.button !== 0) return false;
         this[tsField] = performance.now();
         return true;
       }
       if (ev.type === 'click') {
         if (ev.button !== 0) return false;
-        return performance.now() - (this[tsField] || 0) >= windowMs;
+        return !this[tsField] || performance.now() - this[tsField] >= windowMs;
       }
-      return true;
+      return ev.isPrimary !== false;
     }
 
     _scheduleResize() {
@@ -2106,6 +2107,8 @@
           this._syncActiveDiceRollingUi(false, this.state ? this.state.dice : null);
           this._lastRollReqAt = 0;
           this._lastMoveReqAt = 0;
+          this._lastDicePointerDownAt = 0;
+          this._lastCanvasPointerDownAt = 0;
           this._onMatchStateRefreshed();
           if (this.state.phase === 'GAMEOVER') this._showResultsModal();
         }
@@ -2322,6 +2325,7 @@
         this._syncActiveDiceRollingUi(false, finalVal, rSeat);
         this._lastRollReqAt = 0;
         this._lastMoveReqAt = 0;
+        this._lastCanvasPointerDownAt = 0;
         this._onMatchStateRefreshed();
         if (onDone) onDone();
       };
@@ -2387,6 +2391,7 @@
 
         this._lastRollReqAt = 0;
         this._lastMoveReqAt = 0;
+        this._lastDicePointerDownAt = 0;
         this._onMatchStateRefreshed();
 
         if (this.state && this.state.phase === 'GAMEOVER') {
@@ -2740,7 +2745,7 @@
     }
 
     _pickCanvasLegalToken(ev) {
-      if (!ev || ev.isPrimary === false) return null;
+      if (!ev || (ev.type === 'pointerdown' && ev.isPrimary === false)) return null;
       if (!this._isMyTurn() || !this.state || this.state.phase !== 'MOVE' || this.isRolling) return null;
       const rect = this.dom.canvas.getBoundingClientRect();
       if (!rect.width || !rect.height) return null;
@@ -2842,7 +2847,7 @@
     }
 
     _onCanvasClick(ev) {
-      if (!ev || ev.isPrimary === false) return;
+      if (!ev || (ev.type === 'pointerdown' && ev.isPrimary === false)) return;
       if ((ev.pointerType === 'mouse' || ev.type === 'click') && ev.button !== 0) return;
 
       if (
